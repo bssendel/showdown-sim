@@ -34,7 +34,7 @@ One-time setup: repo Settings > Pages > Source: **GitHub Actions**. Run it now f
 ## Optimizer
 Two modes on the page, both using the same engine (`site/opt.js`, UI in `site/ui-opt.js`):
 - **Quick build**: six questions (over or under the total, which side of the spread,
-  up to 3 skill players they like (QB/RB/WR/TE), 1-2 upper-salary-tier fades or none, any three favorite captains, how many lineups from 5 to 150). Fades = sims where each faded player finishes below his median, and at most 15% exposure. As each pick is made, a
+  up to 3 skill players they like (QB/RB/WR/TE), 1-2 upper-salary-tier fades or none, up to three captains they want to see, how many lineups from 5 to 150). Fades = sims where each faded player finishes below his median, and at most 15% exposure. As each pick is made, a
   "Your projections" panel recomputes every player's median and ceiling from only the matching simulations and
   shows the change from baseline. It builds the chosen number of lineups using only the simulated
   games where all the picks hit (liked players' combined score at or above its median), each liked player in 50%+ of lineups, each
