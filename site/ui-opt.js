@@ -36,7 +36,7 @@ function onGame() {
   const none = priced < 6;
   for (const id of ['q-none', 'a-none']) $(id).hidden = !none;
   for (const id of ['q-body', 'a-body']) $(id).hidden = none;
-  Q = Object.assign({ total: '', side: '', flow: '', likes: [], fades: [], fadeDone: false, cpts: [], n: '' }, store.get('sd-q-' + g) || {});
+  Q = Object.assign({ total: '', side: '', flow: '', likes: [], fades: [], fadeDone: false, cpts: [], pool: '', n: '' }, store.get('sd-q-' + g) || {});
   if (Q.hit && !(Q.likes || []).length) Q.likes = [Q.hit]; delete Q.hit;
   Q.flow = ''; // game-flow question removed from Quick build
   Q.fades = (Q.fades || []).filter(pid => P.some(p => p.pid === pid));
@@ -94,7 +94,7 @@ async function run(settings, btn) {
 }
 
 // ---------------------------------------------------------------- quick build (guided questions)
-let Q = { total: '', side: '', flow: '', likes: [], fades: [], fadeDone: false, cpts: [], n: '' };
+let Q = { total: '', side: '', flow: '', likes: [], fades: [], fadeDone: false, cpts: [], pool: '', n: '' };
 const fmtSp = v => v > 0 ? '+' + v : v < 0 ? '−' + (-v) : 'PK';
 // conditioned per-player stats for the user's current picks (null when nothing picked or sims not loaded)
 function live(withHit) {
@@ -129,12 +129,13 @@ function renderQuick() {
     <button type="button" class="cap nofade" data-nofade="1" aria-pressed="${Q.fadeDone && !Q.fades.length}"><b>No fades</b><span>Play everyone on their merits</span></button></div></li>
    <li><h3>Pick up to 3 captains you'd like to see <span class="sub">(${Q.cpts.length} of 3)</span></h3>
     <div class="cgrid">${pool.map(p => `<button type="button" class="cap" data-pid="${esc(p.pid)}" aria-pressed="${Q.cpts.includes(p.pid)}"><b>${esc(p.name)}</b><span>${esc(p.pos)} ${esc(p.team)} · CPT ${money(p.cpt)}</span>${line(L1, p, 1.5)}</button>`).join('')}</div></li>
+   <li><h3>How many different captains do you want in your pool?</h3><div class="picks three">${opt('pool', '1-3', '1 to 3', 'Your picks, plus up to 3 total')}${opt('pool', '3-5', '3 to 5', 'Your picks lead, a few others mixed in')}${opt('pool', '5+', 'More than 5', 'Your picks lead, wide captain spread')}</div></li>
    <li><h3>How many lineups do you want?</h3>
     <div class="nrow">${[5, 20, 50, 100, 150].map(k => `<button type="button" class="pick nb" data-k="n" data-v="${k}" aria-pressed="${+Q.n === k}">${k}</button>`).join('')}
     <label class="nin">Or any number, 5 to 150<input id="q-n" type="number" min="5" max="150" inputmode="numeric" value="${esc(Q.n)}"></label></div></li>
   </ol>
   <div class="ctl"><button class="go" id="q-go" type="button"${ready() && (!L1 || L1.st) ? '' : ' disabled'}>${Q.n ? `Build my ${+Q.n} lineups` : 'Build my lineups'}</button>
-  <span class="sub" id="q-need">${ready() ? 'Built only from the simulated games where your total and spread picks hit, using the projections on the right. Each player you like is in at least half the lineups, your fades in at most 15%, and your captains split the captain spot about evenly.' + (Q.flow === 'grind' ? ' Grind: every lineup has a kicker or defense, or else a running back from each team, and is ranked by its simulated median, not its ceiling.' : '') : `Answer all six to build (${missing().join(', ')} left).`}</span></div>
+  <span class="sub" id="q-need">${ready() ? 'Built only from the simulated games where your total and spread picks hit, using the projections on the right. Each player you like is in at least half the lineups, your fades in at most 15%, and your captains lead the captain spot, with the pool size you chose.' + (Q.flow === 'grind' ? ' Grind: every lineup has a kicker or defense, or else a running back from each team, and is ranked by its simulated median, not its ceiling.' : '') : `Answer all seven to build (${missing().join(', ')} left).`}</span></div>
   </div><aside class="live" id="q-live">${livePanel(g, L1)}</aside></div>
   <div id="q-said"></div>`;
 }
@@ -162,18 +163,24 @@ function livePanel(g, L) {
   <p class="sub">+/− compares each number with the baseline projection before your picks.</p>`;
 }
 const missing = () => [['total', 'total'], ['side', 'spread']].filter(([k]) => !Q[k]).map(([, t]) => t).concat(Q.likes.length ? [] : ['offensive player'])
-  .concat(Q.fadeDone ? [] : ['fades'], Q.cpts.length ? [] : ['captains'], Q.n ? [] : ['lineup count']);
+  .concat(Q.fadeDone ? [] : ['fades'], Q.cpts.length ? [] : ['captains'], Q.pool ? [] : ['captain pool'], Q.n ? [] : ['lineup count']);
 const ready = () => !missing().length;
 // each team's main quarterback (highest projection) for the shootout definition
 function qbs() { const out = []; for (const t of new Set(P.map(p => p.team))) { const q = P.filter(p => p.team === t && p.pos === 'QB').sort((a, b) => b.med - a.med)[0]; if (q) out.push(q.pid); } return out; }
 function quickSettings() {
   const S2 = Object.assign(OPT.defaults(), { n: Math.max(5, Math.min(150, +Q.n || 20)), objective: 'sim', randomness: 10, minUnique: 2, maxExpAll: 0.75,
-    script: { total: Q.total, side: Q.side, flow: Q.flow, hit: Q.likes.slice(), fades: Q.fades.slice(), qbs: qbs() }, cptOnly: Q.cpts.slice(), cptMax: {}, minExp: {}, maxExp: {} });
+    script: { total: Q.total, side: Q.side, flow: Q.flow, hit: Q.likes.slice(), fades: Q.fades.slice(), qbs: qbs() }, cptOnly: [], cptMax: {}, minExp: {}, maxExp: {}, cptFav: {} });
+  // captain pool: how many different captains, with the user's picks leading
+  const PL = { '1-3': [1, 3, 1], '3-5': [3, 5, 0.5], '5+': [6, 99, 0.35] }[Q.pool] || [1, 3, 1];
+  S2.cptPool = { min: Math.max(PL[0], Q.cpts.length), max: Math.max(PL[1], Q.cpts.length) };
+  const favCap = { '3-5': 0.7, '5+': 0.5 }[Q.pool] || 1;
+  for (const pid of Q.cpts) S2.cptFav[pid] = Math.min(PL[2] / Q.cpts.length, Q.cpts.length === 1 ? 1 : Q.cpts.length === 2 ? 0.6 : 0.4);
   for (const pid of Q.fades) S2.maxExp[pid] = 0.15;
   S2.stackRules = true; // Bryan's if/then stacking rules
   if (Q.flow === 'grind') { S2.objective = 'simmed'; S2.grindRule = true; } // floor; K/DST or an RB from each team // "not much of": at most 15% of lineups
   // split captains evenly with a little room: 1 = every lineup, 2 = up to 60% each, 3 = up to 40% each
   for (const pid of Q.cpts) S2.cptMax[pid] = Q.cpts.length === 1 ? 1 : Q.cpts.length === 2 ? 0.6 : 0.4;
+  for (const pid of Q.cpts) S2.cptMax[pid] = Math.min(S2.cptMax[pid] ?? 1, favCap);
   for (const pid of Q.cpts) S2.maxExp[pid] = 1; // a chosen captain may appear in any number of lineups
   for (const pid of Q.likes) S2.minExp[pid] = Q.likes.length === 1 ? 0.6 : 0.5;
   return S2;
