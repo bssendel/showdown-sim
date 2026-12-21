@@ -103,6 +103,11 @@ function enumerate(P, S, kk) {
   return heap;
 }
 
+// the single player from the other team in a 5-1 lineup (null if the lineup is not a 5-1)
+function runBack(L) {
+  const all = [L.c, ...L.F], t = {}; for (const p of all) (t[p.team] = t[p.team] || []).push(p);
+  const g = Object.values(t).find(a => a.length === 1); return Object.values(t).length === 2 && g ? g[0] : null;
+}
 function simScores(L, sims, lim) {
   // 90th percentile and mean of lineup total across correlated sims (first lim draws when screening)
   const n = Math.min(sims.n, lim || sims.n), N0 = sims.n, tot = new Float32Array(n);
@@ -203,6 +208,9 @@ function optimize(P, S, sims, seed, game) {
     [L => L.c.pos === 'QB', L => L.F.filter(p => p.team === L.c.team && /^(WR|TE|RB)$/.test(p.pos)).length >= 2, 0.8],
     [L => /^(WR|TE)$/.test(L.c.pos), L => L.F.some(p => p.team === L.c.team && p.pos === 'QB'), 0.8],
     [L => L.c.pos === 'RB' && L.F.filter(p => p.team === L.c.team).length === 4, L => L.F.some(p => p.team === L.c.team && p.pos === 'DST'), 0.5],
+    // 5-1 lineups (either team stacked): the lone "run back" is a QB in at most 20%, a WR/TE in more than 50%
+    [L => !!runBack(L), L => runBack(L).pos !== 'QB', 0.8],
+    [L => !!runBack(L), L => /^(WR|TE)$/.test(runBack(L).pos), 0.51],
   ];
   const rt = RULES.map(() => ({ tot: 0, miss: 0 }));
   const cset = new Set();

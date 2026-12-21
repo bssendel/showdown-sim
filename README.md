@@ -55,6 +55,8 @@ greedily under exposure and uniqueness limits. Each lineup card is labelled with
 2. WR/TE captain: at least 80% of those lineups have his QB in the flex.
 3. RB captain in a 5-1: at least 50% of those lineups have his team's DST in the flex.
 4. WR/TE captain: every lineup has at most 1 other WR/TE from his team in the flex (RBs don't count).
+5. 5-1 lineups: the lone run-back player is a QB in at most 20% of them.
+6. 5-1 lineups: the run-back is a WR/TE in more than 50% of them.
 
 ## Salaries
 The build pulls DraftKings showdown salaries automatically (`pipeline/fetch_dk_salaries.py`) and the site preloads them.
