@@ -30,7 +30,7 @@ STATS = {  # alias -> sim stat key
     'td': 'td', 'anytime_td': 'td', 'touchdowns': 'td', 'player_anytime_td': 'td',
 }
 YARDS = {'pass_yd', 'rush_yd', 'rec_yd'}
-COUNTS = {'rec', 'pass_td', 'int'}
+COUNTS = {'rec', 'pass_td', 'int', 'td'}
 ONE_SIDED_MARGIN = 1.06  # yes-only TD prices: assume ~6% overround
 
 def norm_name(s):
@@ -80,17 +80,19 @@ def _bisect(fn, target, lo, hi, it=40):
         else: hi = mid
     return (lo + hi) / 2
 
-def _td_adjust(td, p, u, pts):
-    """Set P(td>=1) to p by adding one TD to some zero-TD sims or taking one from some one-TD sims.
-    Sims are picked at random, weighted by his team's points (more points, likelier to gain a TD)."""
-    td = td.copy(); cur = (td >= 1).mean()
-    n = int(round(abs(p - cur) * len(td)))
-    if n == 0: return td
-    w = pts + 1.0 if p > cur else 1.0 / (pts + 1.0)
-    z = np.flatnonzero(td == 0) if p > cur else np.flatnonzero(td == 1)
+def _count_adjust(x, line, p, u, pts):
+    """Set P(x > line) to p with the smallest move: add one to some sims sitting just under the line,
+    or take one from some sims just over it. Sims are picked at random, weighted by his team's points
+    (more points, likelier to gain one), so the tails and game-script correlation stay as simulated."""
+    x = x.copy(); k = int(np.floor(line)); cur = (x > line).mean()
+    n = int(round(abs(p - cur) * len(x)))
+    if n == 0: return x
+    up = p > cur
+    w = pts + 1.0 if up else 1.0 / (pts + 1.0)
+    z = np.flatnonzero(x == (k if up else k + 1))
     pick = z[np.argsort(-(np.log(u[z]) / w[z]))[:n]]   # weighted sampling without replacement
-    td[pick] += 1 if p > cur else -1
-    return td
+    x[pick] += 1 if up else -1
+    return x
 
 def calibrate(res, names, team_pts, quotes, rng, kmin=0.5, kmax=2.0):
     """Move sims in res (pid -> (team, f, stat)) to the averaged book settings. Returns {pid: note}."""
@@ -110,16 +112,14 @@ def calibrate(res, names, team_pts, quotes, rng, kmin=0.5, kmax=2.0):
             if not sq or stat not in st:
                 continue
             x = np.asarray(st[stat], float)
-            if stat == 'td':
-                p = float(np.mean([q['p'] for q in sq]))  # all books 0.5: average fair P(TD)
-                new = _td_adjust(x.astype(int), p, rng.random(N), np.asarray(team_pts[team], float)).astype(float)
-            elif stat in YARDS:
+            if stat in YARDS:
                 ks = [_bisect(lambda k: (k * x > q['line']).mean(), q['p'], kmin, kmax) for q in sq]
                 new = float(np.exp(np.mean(np.log(ks)))) * x
-            else:
-                u = rng.random(N)
-                ks = [_bisect(lambda k: (np.floor(k * x + u) > q['line']).mean(), q['p'], kmin, kmax) for q in sq]
-                new = np.floor(float(np.exp(np.mean(np.log(ks)))) * x + u)
+            else:  # counts (TD, receptions, pass TD, INT): books at the most common line, fair P averaged
+                lines = [q['line'] for q in sq]
+                L = max(set(lines), key=lambda v: (lines.count(v), -abs(v - np.median(lines))))
+                p = float(np.mean([q['p'] for q in sq if q['line'] == L]))
+                new = _count_adjust(x.astype(int), L, p, rng.random(N), np.asarray(team_pts[team], float)).astype(float)
             d = new - x
             if stat in ('rec_yd', 'rush_yd'):
                 f += 0.1 * d + 3 * ((new >= 100).astype(float) - (x >= 100))

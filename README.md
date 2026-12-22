@@ -61,7 +61,7 @@ greedily under exposure and uniqueness limits. Each lineup card is labelled with
 ## Sharp-book props
 When Pinnacle, BetOnline or Bookmaker post a player prop (pass/rush/rec yards, receptions, pass TDs, INTs, anytime TD), `pipeline/props.py`:
 1. removes the vig from each book's over/under pair,
-2. finds, per book, the setting of that player's own simulated stat that hits the book's line and fair probability (a scale on yards or counts, or the TD probability),
+2. finds, per book, the setting of that player's own simulated stat that hits the book's line and fair probability (a scale on yards; for counts like receptions and TDs, the smallest one-step move that hits the fair probability),
 3. averages that setting over the books that posted it, and
 4. moves the player's draws to it in place and recomputes DK points from the changed stats.
 
