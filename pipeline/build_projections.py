@@ -317,6 +317,14 @@ def main():
     qbp = pbp[(pbp.pass_attempt == 1) & (pbp.sack != 1)].groupby('passer_player_id').agg(a=('pass_attempt', 'size'), i=('interception', 'sum'))
     qb_int = ((qbp.i + 0.022 * 250) / (qbp.a + 250)).to_dict()
     lastinj = inj[inj.week == inj.week.max()].set_index('gsis_id')
+    ovr = {}
+    op = os.path.join(ROOT, 'overrides.json')
+    if os.path.exists(op):
+        ovr = json.load(open(op))
+        if ovr.get('until') and a.today > ovr['until']:
+            print('overrides.json expired', ovr['until']); ovr = {}
+        else:
+            print('overrides:', {k: v for k, v in ovr.items() if k != 'note'})
     quotes = [] if a.no_props else props.load_quotes(a.out)
     print(f'{len(quotes)} prop quotes loaded')
     all_rows = []; meta = []
@@ -325,6 +333,11 @@ def main():
         for team in (game.home_team, game.away_team):
             r = cur[(cur.team == team)]
             ok = set(r[r.status == 'ACT'].gsis_id)
+            byname = {props.norm_name(n): g for n, g in zip(r.full_name, r.gsis_id)}
+            o_act = {byname[props.norm_name(n)] for n in ovr.get('active', []) if props.norm_name(n) in byname}
+            o_out = {byname[props.norm_name(n)] for n in ovr.get('out', []) if props.norm_name(n) in byname}
+            o_qb = byname.get(props.norm_name(ovr.get('qb', {}).get(team, '')))
+            ok = (ok | o_act | ({o_qb} if o_qb else set())) - o_out
             u = player_usage(pbp, a.season, team, ok, played)
             # starting QB: most dropbacks in team's most recent game among active QBs
             tp = cur_season[(cur_season.posteam == team) & (cur_season.qb_dropback == 1)]
@@ -332,6 +345,8 @@ def main():
             qbs = lastg.passer_player_id.value_counts()
             qbs = [q for q in qbs.index if q in ok] or [q for q in tp.passer_player_id.value_counts().index if q in ok]
             qb = qbs[0] if qbs else None
+            if o_qb:
+                qbs = [o_qb] + [q for q in qbs if q != o_qb]; qb = o_qb
             if qb and qb not in u:
                 u[qb] = dict(tgt=0, rsh=0.08, rz=0, gl=0.1, games=0, missed_last=True)
             for q in qbs[1:]:
@@ -345,6 +360,7 @@ def main():
                 nm = row.full_name.iloc[0] if len(row) else pid
                 names[pid] = (nm, pos_map.get(pid, '?'))
                 fl = []
+                if pid in o_act or pid == o_qb: fl.append('manual: ' + ('starting QB' if pid == o_qb else 'expected to play'))
                 if pid in u and u[pid]['missed_last']: fl.append('missed last game')
                 if pid in lastinj.index:
                     s = lastinj.loc[pid]; s = s.iloc[0] if isinstance(s, pd.DataFrame) else s

@@ -1,0 +1,7 @@
+{
+  "note": "Manual lineup news the weekly nflverse roster has not caught. qb: team -> starting QB. active: players to project even if listed inactive. out: players to drop. Ignored after 'until'.",
+  "until": "2026-12-25",
+  "qb": {"PHI": "Tanner McKee"},
+  "active": ["Dallas Goedert"],
+  "out": ["Joe Milton III"]
+}
