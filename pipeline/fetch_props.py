@@ -13,6 +13,7 @@ SITE = os.path.join(ROOT, 'site')
 BASE = 'https://api.oddspapi.io/v4'
 BOOKS = {'pinnacle': 'Pinnacle', 'betonline.ag': 'BetOnline', 'bookmaker.eu': 'Bookmaker'}
 NFL_SPORT = 14
+NFL_TOURNAMENT = 31  # NFL (sport 14 also holds college)
 NICK = {'ARI': 'cardinals', 'ATL': 'falcons', 'BAL': 'ravens', 'BUF': 'bills', 'CAR': 'panthers', 'CHI': 'bears',
         'CIN': 'bengals', 'CLE': 'browns', 'DAL': 'cowboys', 'DEN': 'broncos', 'DET': 'lions', 'GB': 'packers',
         'HOU': 'texans', 'IND': 'colts', 'JAX': 'jaguars', 'KC': 'chiefs', 'LA': 'rams', 'LAC': 'chargers',
@@ -63,11 +64,11 @@ def main():
     games = [g for g in proj['games'] if 0 <= (dt.date.fromisoformat(g['gameday']) - today).days <= days]
     log(f'island games within {days} days:', [g['game_id'] for g in games] or 'none')
     if not games: return
-    lo = min(g['gameday'] for g in games); hi = (dt.date.fromisoformat(max(g['gameday'] for g in games)) + dt.timedelta(days=1)).isoformat()
-    fx = as_list(get('fixtures', sportId=NFL_SPORT, **{'from': lo, 'to': hi}))
+    lo = min(g['gameday'] for g in games); hi = (dt.date.fromisoformat(max(g['gameday'] for g in games)) + dt.timedelta(days=2)).isoformat()
+    fx = as_list(get('fixtures', sportId=NFL_SPORT, tournamentId=NFL_TOURNAMENT, **{'from': lo, 'to': hi}))
     log(f'/fixtures accepted the key: {len(fx)} NFL fixtures {lo}..{hi}')
     if fx: log('fixture fields:', sorted(fx[0].keys()))
-    for f in fx: log('fixture', f.get('fixtureId'), [v for k, v in f.items() if isinstance(v, str) and 'name' in k.lower()])
+    for f in fx[:12]: log('fixture', f.get('fixtureId'), [v for k, v in f.items() if isinstance(v, str) and 'name' in k.lower()])
     mk = {}
     for m in as_list(get('markets', sportId=NFL_SPORT)):
         mk[str(m.get('marketId'))] = m
