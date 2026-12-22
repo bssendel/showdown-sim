@@ -8,6 +8,8 @@ With no --games it picks every upcoming island game (standalone kickoff slot) in
 next 8 days that has a spread and total.
 """
 import argparse, base64, json, os, sys, datetime as dt
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import props
 import numpy as np, pandas as pd
 
 BASE = 'https://github.com/nflverse/nflverse-data/releases/download/'
@@ -286,6 +288,7 @@ def main():
     ap.add_argument('--asof-week', type=int, default=0, help='backtest: project week N with data before it')
     ap.add_argument('--out', default=OUT)
     ap.add_argument('--export-sims', type=int, default=16000, help='sim draws per player saved for the optimizer')
+    ap.add_argument('--no-props', action='store_true', help='ignore sharp-book props (pure model)')
     a = ap.parse_args()
     rng = np.random.default_rng(a.seed)
     pbp, games, ros, inj, snaps, players = load(a.season, a.refresh)
@@ -314,6 +317,8 @@ def main():
     qbp = pbp[(pbp.pass_attempt == 1) & (pbp.sack != 1)].groupby('passer_player_id').agg(a=('pass_attempt', 'size'), i=('interception', 'sum'))
     qb_int = ((qbp.i + 0.022 * 250) / (qbp.a + 250)).to_dict()
     lastinj = inj[inj.week == inj.week.max()].set_index('gsis_id')
+    quotes = [] if a.no_props else props.load_quotes(a.out)
+    print(f'{len(quotes)} prop quotes loaded')
     all_rows = []; meta = []
     for _, game in sel.iterrows():
         usage, info, names, flags = {}, {}, {}, {}
@@ -347,7 +352,13 @@ def main():
                 flags[pid] = '; '.join(fl)
             names[f'DST_{team}'] = (f'{team} DST', 'DST')
         res, imp, tpts = sim_game(rng, game, prof, usage, info, (rec_pool, rush_pool, pos_rec, pos_rush, qb_int), a.sims)
+        model_med = {pid: float(np.median(v[1])) for pid, v in res.items()}
+        notes = props.calibrate(res, names, tpts, quotes, np.random.default_rng(a.seed + 1)) if quotes else {}
         rows = summarize(res, names, game, imp, flags)
+        for r in rows:
+            if r['pid'] in notes:
+                r['props'] = notes[r['pid']]; r['model_median'] = round(model_med[r['pid']], 2)
+        if notes: print(game.game_id, f'{len(notes)} players tuned to props')
         all_rows += rows
         write_sims(a.out, game.game_id, res, [r['pid'] for r in rows], a.export_sims,
                    tpts[game.home_team], tpts[game.away_team])

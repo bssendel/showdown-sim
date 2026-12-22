@@ -204,7 +204,7 @@ em.up{color:var(--up)}em.dn{color:var(--dn)}
 <div class="scroll"><table id="tbl"><thead><tr id="hd"></tr></thead><tbody id="bd"></tbody></table></div>
 <p class="hint" id="hint">Load the DraftKings showdown salary CSV for this game to add salary and points per $1K. Click a column to sort.</p>
 <div class="notes">
-<div><h2>How it is built</h2><p>Vegas total and spread set each team's implied points. Every simulation draws a final score and margin, then pass and rush volume that reacts to game script, splits targets and carries by each player's recent share (last six games, recency weighted), and samples yards from that player's own plays blended with his position. Touchdowns follow the team's simulated score and red-zone and goal-line roles. Kickers and defenses come from the same simulated scores, so every row in a game is correlated.</p></div>
+<div><h2>How it is built</h2><p>Vegas total and spread set each team's implied points. Every simulation draws a final score and margin, then pass and rush volume that reacts to game script, splits targets and carries by each player's recent share (last six games, recency weighted), and samples yards from that player's own plays blended with his position. Touchdowns follow the team's simulated score and red-zone and goal-line roles. Kickers and defenses come from the same simulated scores, so every row in a game is correlated. When Pinnacle, BetOnline or Bookmaker post a player prop, the vig is removed, the books that posted it are averaged, and that player's simulations are moved to match, so his median, ceiling and lineup builds follow the sharp number. The Check column says which props were used and what the model alone had.</p></div>
 <div><h2>Reading the numbers</h2><p>Median is the 50th percentile outcome. Ceiling is the 90th percentile. Captain is the same outcome times 1.5. Hit 20+ is the share of simulations with 20 or more Flex points. In a backtest of weeks 10 to 14, players beat their median 50% of the time and their ceiling about 11% of the time.</p></div>
 <div><h2>What it does not know</h2><p>Injury news after the last weekly roster and injury report, weather, and late role changes. Rows flagged "missed last game" or with a report status deserve a check before lock. The starting QB is whoever took most dropbacks last game and is still active.</p></div>
 </div>
@@ -235,7 +235,7 @@ function rows(){
  const m=slot==='cpt'?1.5:1,q=$('q').value.trim().toLowerCase(),pos=$('pos').value;
  return D.players.filter(p=>p.game_id===game&&(!pos||p.pos===pos)&&(!q||(p.player+' '+p.team).toLowerCase().includes(q))).map(p=>{
   const g=SAL[game]||{},key=p.pos==='DST'?norm(p.team)+'dst':norm(p.player),e=g[key],s=e?e[slot]:null;
-  const fl=[p.flag,e&&e.status&&e.status!=='None'?'DK: '+e.status:''].filter(Boolean).join('; ');
+  const fl=[p.props?p.props+' (model '+(p.model_median*m).toFixed(1)+')':'',p.flag,e&&e.status&&e.status!=='None'?'DK: '+e.status:''].filter(Boolean).join('; ');
   const r={...p,med:p.flex_median*m,ceil:p.flex_ceiling*m,mean:p.flex_mean*m,p20:slot==='cpt'?null:p.p_20plus,line:line(p),flag:fl,salary:s};
   r.vmed=s?r.med/(s/1000):null;r.vceil=s?r.ceil/(s/1000):null;return r});
 }

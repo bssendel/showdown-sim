@@ -58,6 +58,15 @@ greedily under exposure and uniqueness limits. Each lineup card is labelled with
 5. 5-1 lineups: the lone run-back player is a QB in at most 20% of them.
 6. 5-1 lineups: the run-back is a WR/TE in more than 50% of them.
 
+## Sharp-book props
+When Pinnacle, BetOnline or Bookmaker post a player prop (pass/rush/rec yards, receptions, pass TDs, INTs, anytime TD), `pipeline/props.py`:
+1. removes the vig from each book's over/under pair,
+2. finds, per book, the setting of that player's own simulated stat that hits the book's line and fair probability (a scale on yards or counts, or the TD probability),
+3. averages that setting over the books that posted it, and
+4. moves the player's draws to it in place and recomputes DK points from the changed stats.
+
+Draws keep their order, so a sim where the game shoots out is still that player's big game: correlations, exported sims, medians and ceilings stay consistent. Players without props, kickers and DSTs stay on the model. Props come from `props/*.csv` (see props/README.md) or `site/props_raw.json` from an odds-service step. With neither, the build is the pure model. `--no-props` forces that.
+
 ## Salaries
 The build pulls DraftKings showdown salaries automatically (`pipeline/fetch_dk_salaries.py`) and the site preloads them.
 
