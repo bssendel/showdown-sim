@@ -25,7 +25,8 @@ STAT_RX = [(r'\+|&| and |combined|longest|first|1st|last|2\+|3\+|half|quarter|pe
            (r'pass\w* (yards|yds)', 'passing yards'), (r'pass\w* (touchdowns|tds?)', 'passing touchdowns'),
            (r'interception', 'interceptions'), (r'rush\w* (yards|yds)', 'rushing yards'),
            (r'(receiving|reception) (yards|yds)', 'receiving yards'), (r'receptions', 'receptions'),
-           (r'anytime.*(touchdown|td)|(touchdown|td) scorer', 'anytime td')]
+           (r'td passes|touchdown passes', 'passing touchdowns'),
+           (r'anytime.*(touchdown|td)|(touchdown|td) scorer|to score (a )?(td|touchdown)', 'anytime td')]
 
 def log(*a): print('[props]', *a, flush=True)
 
@@ -81,6 +82,7 @@ def main():
             log(g['game_id'], 'no matching OddsPapi fixture'); continue
         od = get('odds', fixtureId=f['fixtureId'], bookmakers=','.join(BOOKS))
         bo = od.get('bookmakerOdds') or {}
+        log(g['game_id'], 'books in response:', {k: len((v or {}).get('markets') or {}) for k, v in bo.items()})
         d = diag[g['game_id']] = {'fixture': f['fixtureId'], 'books': {}}
         names = collections.Counter()
         for slug, book in BOOKS.items():

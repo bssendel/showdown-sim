@@ -358,13 +358,16 @@ def main():
         for r in rows:
             if r['pid'] in notes:
                 r['props'] = notes[r['pid']]; r['model_median'] = round(model_med[r['pid']], 2)
-        if notes: print(game.game_id, f'{len(notes)} players tuned to props')
+        if notes: print(game.game_id, f'{len(notes)} players tuned to props:', {names[k][0]: v for k, v in notes.items()})
         all_rows += rows
         write_sims(a.out, game.game_id, res, [r['pid'] for r in rows], a.export_sims,
                    tpts[game.home_team], tpts[game.away_team])
         meta.append(dict(game_id=game.game_id, away=game.away_team, home=game.home_team, gameday=game.gameday,
                          weekday=game.weekday, gametime=game.gametime, spread_home=float(game.spread_line),
                          total=float(game.total_line), implied_home=imp[game.home_team], implied_away=imp[game.away_team]))
+    if quotes:
+        seen = {props.norm_name(r['player']) for r in all_rows}
+        print('props with no projected player:', sorted({q['name'] for q in quotes if q['name'] not in seen}) or 'none')
     df = pd.DataFrame(all_rows).sort_values(['game_id', 'flex_median'], ascending=[True, False])
     out = a.out
     os.makedirs(out, exist_ok=True)
