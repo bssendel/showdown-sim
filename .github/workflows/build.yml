@@ -5,6 +5,10 @@ on:
     - cron: '0 13 * * *'   # daily, 8 AM ET
     - cron: '0 21 * * 4,6,0,1'  # game days, 4 PM ET (after injury reports / late lines)
   workflow_dispatch:
+    inputs:
+      props_days:
+        description: 'Pull props for island games starting within this many days'
+        default: '2'
   push:
     branches: [main]
 
@@ -29,6 +33,13 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Build projections (fresh nflverse data)
         run: python pipeline/build_projections.py --refresh --sims 20000
+      - name: Sharp-book props (OddsPapi; skipped without the ODDSPAPI_KEY secret)
+        env:
+          ODDSPAPI_KEY: ${{ secrets.ODDSPAPI_KEY }}
+          PROPS_DAYS: ${{ inputs.props_days || '2' }}
+        run: |
+          python pipeline/fetch_props.py
+          if [ -f site/props_raw.json ]; then python pipeline/build_projections.py --sims 20000; fi
       - name: DraftKings salaries (auto pull + any CSVs in salaries/)
         run: python pipeline/fetch_dk_salaries.py
       - uses: actions/configure-pages@v5
