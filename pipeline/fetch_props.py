@@ -66,6 +66,8 @@ def main():
     lo = min(g['gameday'] for g in games); hi = (dt.date.fromisoformat(max(g['gameday'] for g in games)) + dt.timedelta(days=1)).isoformat()
     fx = as_list(get('fixtures', sportId=NFL_SPORT, **{'from': lo, 'to': hi}))
     log(f'/fixtures accepted the key: {len(fx)} NFL fixtures {lo}..{hi}')
+    if fx: log('fixture fields:', sorted(fx[0].keys()))
+    for f in fx: log('fixture', f.get('fixtureId'), [v for k, v in f.items() if isinstance(v, str) and 'name' in k.lower()])
     mk = {}
     for m in as_list(get('markets', sportId=NFL_SPORT)):
         mk[str(m.get('marketId'))] = m
@@ -73,7 +75,7 @@ def main():
     quotes, diag = [], {}
     for g in games:
         want = {NICK[g['home']], NICK[g['away']]}
-        f = next((f for f in fx if {w for w in want if w in (str(f.get('participant1Name')) + ' ' + str(f.get('participant2Name'))).lower()} == want), None)
+        f = next((f for f in fx if all(w in json.dumps(f).lower() for w in want)), None)
         if not f:
             log(g['game_id'], 'no matching OddsPapi fixture'); continue
         od = get('odds', fixtureId=f['fixtureId'], bookmakers=','.join(BOOKS))
