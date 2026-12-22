@@ -358,7 +358,11 @@ def main():
         for r in rows:
             if r['pid'] in notes:
                 r['props'] = notes[r['pid']]; r['model_median'] = round(model_med[r['pid']], 2)
-        if notes: print(game.game_id, f'{len(notes)} players tuned to props:', {names[k][0]: v for k, v in notes.items()})
+        if notes:
+            print(game.game_id, f'{len(notes)} players tuned to props')
+            for r in rows:
+                if r['pid'] in notes:
+                    print(f"  {r['player']:24s} median {r['model_median']:5.1f} -> {r['flex_median']:5.1f}  ceiling -> {r['flex_ceiling']:5.1f}  {r['props']}")
         all_rows += rows
         write_sims(a.out, game.game_id, res, [r['pid'] for r in rows], a.export_sims,
                    tpts[game.home_team], tpts[game.away_team])
