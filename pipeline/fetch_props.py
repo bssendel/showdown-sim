@@ -6,7 +6,7 @@ one /fixtures call, one /markets call, one /odds call per game.
 Writes site/props_raw.json {"fetched", "quotes": [{player, team, stat, book, line, over, under}], "diag": {...}}
 for pipeline/props.py. American odds. Never fails the build and never prints the key.
 """
-import datetime as dt, json, os, re, sys, urllib.parse, urllib.request, urllib.error, collections
+import datetime as dt, json, os, re, sys, time, urllib.parse, urllib.request, urllib.error, collections
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SITE = os.path.join(ROOT, 'site')
@@ -30,15 +30,21 @@ STAT_RX = [(r'\+|&| and |combined|longest|first|1st|last|2\+|3\+|half|quarter|pe
 
 def log(*a): print('[props]', *a, flush=True)
 
-def get(path, **params):
+def get(path, tries=4, **params):
     params['apiKey'] = os.environ['ODDSPAPI_KEY']
     url = f'{BASE}/{path}?{urllib.parse.urlencode(params)}'
-    try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers={'Accept': 'application/json'}), timeout=40) as r:
-            return json.load(r)
-    except urllib.error.HTTPError as e:
-        body = e.read()[:300].decode('utf-8', 'replace').replace(os.environ['ODDSPAPI_KEY'], '***')
-        raise RuntimeError(f'{path}: HTTP {e.code} {body}') from None
+    for t in range(tries):
+        time.sleep(1.2)  # OddsPapi rate-limits back-to-back calls
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={'Accept': 'application/json'}), timeout=40) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as e:
+            body = e.read()[:300].decode('utf-8', 'replace').replace(os.environ['ODDSPAPI_KEY'], '***')
+            if e.code == 429 and t < tries - 1:
+                try: wait = json.loads(body)['error']['retryMs'] / 1000
+                except Exception: wait = 2
+                time.sleep(min(max(wait, 1), 30)); continue
+            raise RuntimeError(f'{path}: HTTP {e.code} {body}') from None
 
 def american(dec):
     dec = float(dec)
@@ -80,7 +86,10 @@ def main():
         f = next((f for f in fx if all(w in json.dumps(f).lower() for w in want)), None)
         if not f:
             log(g['game_id'], 'no matching OddsPapi fixture'); continue
-        od = get('odds', fixtureId=f['fixtureId'], bookmakers=','.join(BOOKS))
+        try:
+            od = get('odds', fixtureId=f['fixtureId'], bookmakers=','.join(BOOKS))
+        except Exception as e:
+            log(g['game_id'], 'odds skipped:', e); continue
         bo = od.get('bookmakerOdds') or {}
         log(g['game_id'], 'books in response:', {k: len((v or {}).get('markets') or {}) for k, v in bo.items()})
         d = diag[g['game_id']] = {'fixture': f['fixtureId'], 'books': {}}
