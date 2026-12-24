@@ -14,7 +14,7 @@ Players with no props, kickers and DSTs are left on the model.
 Input: a list of quotes {player, team?, stat, book, line, over, under} (American odds; under may be blank).
 They come from props/*.csv (manual) and site/props_raw.json (written by an odds-service fetch step, if any).
 """
-import csv, glob, json, os, re
+import csv, difflib, glob, json, os, re
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -115,7 +115,7 @@ def calibrate(res, names, team_pts, quotes, rng, game_id='', kmin=0.5, kmax=2.0)
         loose.setdefault(_parts(names.get(pid, (pid,))[0]), []).append(norm_name(names.get(pid, (pid,))[0]))
     for nm in [n for n in list(by) if n not in mine]:
         i, last = _parts(by[nm][0].get('raw', nm))
-        cand = [c for (ci, cl), cs in loose.items() if ci == i and (cl == last or cl.endswith(last) or last.endswith(cl)) for c in cs]
+        cand = [c for (ci, cl), cs in loose.items() if ci == i and (cl.endswith(last) or last.endswith(cl) or difflib.SequenceMatcher(None, cl, last).ratio() >= 0.85) for c in cs]
         if len(set(cand)) == 1 and cand[0] not in by:
             by[cand[0]] = by.pop(nm)
     notes = {}
@@ -155,9 +155,11 @@ def calibrate(res, names, team_pts, quotes, rng, game_id='', kmin=0.5, kmax=2.0)
             st[stat] = new
             used[stat] = len(sq); books |= {q['book'] for q in sq}
         if used:
+            USED.update(q['raw'] for q in qs)
             res[pid] = (team, f, st)
             notes[pid] = f"props: {len(books)} book{'s' if len(books) > 1 else ''} ({', '.join(LABEL[s] for s in used)})"
     return notes
 
+USED = set()  # raw quote names that tuned someone
 LABEL = {'pass_yd': 'pass yds', 'pass_td': 'pass TD', 'int': 'INT', 'rush_yd': 'rush yds', 'rec_yd': 'rec yds',
          'rec': 'rec', 'td': 'TD'}

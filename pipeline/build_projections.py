@@ -386,8 +386,7 @@ def main():
                          weekday=game.weekday, gametime=game.gametime, spread_home=float(game.spread_line),
                          total=float(game.total_line), implied_home=imp[game.home_team], implied_away=imp[game.away_team]))
     if quotes:
-        seen = {props.norm_name(r['player']) for r in all_rows if r.get('props')}
-        print('props not used:', sorted({q['raw'] for q in quotes if q['name'] not in seen}) or 'none')
+        print('props not used:', sorted({q['raw'] for q in quotes if q['raw'] not in props.USED}) or 'none')
     df = pd.DataFrame(all_rows).sort_values(['game_id', 'flex_median'], ascending=[True, False])
     out = a.out
     os.makedirs(out, exist_ok=True)
