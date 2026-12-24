@@ -63,7 +63,7 @@ def load_quotes(site_dir):
         if not stat or not book or r.get('over') in (None, '') or r.get('line') in (None, ''):
             continue
         try:
-            out.append(dict(name=norm_name(r['player']), team=(r.get('team') or '').upper(), stat=stat, book=book,
+            out.append(dict(game=r.get('game') or '', raw=str(r['player']), name=norm_name(r['player']), team=(r.get('team') or '').upper(), stat=stat, book=book,
                             line=float(r['line']), p=fair_over(r['over'], r.get('under'))))
         except (ValueError, ZeroDivisionError):
             continue
@@ -94,11 +94,30 @@ def _count_adjust(x, line, p, u, pts):
     x[pick] += 1 if up else -1
     return x
 
-def calibrate(res, names, team_pts, quotes, rng, kmin=0.5, kmax=2.0):
-    """Move sims in res (pid -> (team, f, stat)) to the averaged book settings. Returns {pid: note}."""
+def _parts(raw):
+    raw = re.sub(r'^([^,]+),\s*(.+)$', r'\2 \1', str(raw)).lower()
+    t = [re.sub(r'[^a-z]', '', w) for w in re.split(r'[\s-]+', raw)]
+    t = [w for w in t if w and w not in ('jr', 'sr', 'ii', 'iii', 'iv', 'v')]
+    return (t[0][:1], t[-1]) if t else ('', '')
+
+def calibrate(res, names, team_pts, quotes, rng, game_id='', kmin=0.5, kmax=2.0):
+    """Move sims in res (pid -> (team, f, stat)) to the averaged book settings. Returns {pid: note}.
+    Quotes tagged with another game are skipped. Names match exactly, else by first initial + last name
+    (e.g. 'Jacory Merritt' -> Jacory Croskey-Merritt, 'Chigoziem Okonkwo' -> Chig Okonkwo) when that is unique."""
+    quotes = [q for q in quotes if not q.get('game') or not game_id or q['game'] == game_id]
     by = {}
     for q in quotes:
         by.setdefault(q['name'], []).append(q)
+    mine = {norm_name(names.get(pid, (pid,))[0]) for pid in res}
+    loose = {}
+    for pid in res:
+        if pid.startswith('DST_'): continue
+        loose.setdefault(_parts(names.get(pid, (pid,))[0]), []).append(norm_name(names.get(pid, (pid,))[0]))
+    for nm in [n for n in list(by) if n not in mine]:
+        i, last = _parts(by[nm][0].get('raw', nm))
+        cand = [c for (ci, cl), cs in loose.items() if ci == i and (cl == last or cl.endswith(last) or last.endswith(cl)) for c in cs]
+        if len(set(cand)) == 1 and cand[0] not in by:
+            by[cand[0]] = by.pop(nm)
     notes = {}
     for pid, (team, f, st) in list(res.items()):
         nm = names.get(pid, (pid, '?'))[0]

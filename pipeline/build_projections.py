@@ -369,7 +369,7 @@ def main():
             names[f'DST_{team}'] = (f'{team} DST', 'DST')
         res, imp, tpts = sim_game(rng, game, prof, usage, info, (rec_pool, rush_pool, pos_rec, pos_rush, qb_int), a.sims)
         model_med = {pid: float(np.median(v[1])) for pid, v in res.items()}
-        notes = props.calibrate(res, names, tpts, quotes, np.random.default_rng(a.seed + 1)) if quotes else {}
+        notes = props.calibrate(res, names, tpts, quotes, np.random.default_rng(a.seed + 1), game.game_id) if quotes else {}
         rows = summarize(res, names, game, imp, flags)
         for r in rows:
             if r['pid'] in notes:
@@ -386,8 +386,8 @@ def main():
                          weekday=game.weekday, gametime=game.gametime, spread_home=float(game.spread_line),
                          total=float(game.total_line), implied_home=imp[game.home_team], implied_away=imp[game.away_team]))
     if quotes:
-        seen = {props.norm_name(r['player']) for r in all_rows}
-        print('props with no projected player:', sorted({q['name'] for q in quotes if q['name'] not in seen}) or 'none')
+        seen = {props.norm_name(r['player']) for r in all_rows if r.get('props')}
+        print('props not used:', sorted({q['raw'] for q in quotes if q['name'] not in seen}) or 'none')
     df = pd.DataFrame(all_rows).sort_values(['game_id', 'flex_median'], ascending=[True, False])
     out = a.out
     os.makedirs(out, exist_ok=True)

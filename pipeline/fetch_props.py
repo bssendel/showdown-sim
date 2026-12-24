@@ -117,7 +117,7 @@ def main():
                 if (pl, st) not in best or score < best[(pl, st)][0]:
                     best[(pl, st)] = (score, ln, s)
             for (pl, st), (_, ln, s) in best.items():
-                quotes.append(dict(player=pl, team='', stat=st, book=book, line=ln, over=s['over'], under=s.get('under') or ''))
+                quotes.append(dict(game=g['game_id'], player=pl, team='', stat=st, book=book, line=ln, over=s['over'], under=s.get('under') or ''))
             d['books'][book] = dict(player_prices=n_player, props=len(best), by_stat=dict(collections.Counter(st for _, st in best)))
             log(f"{g['game_id']} {book}: {n_player} player prices, {len(best)} usable props {d['books'][book]['by_stat']}")
         if names:
