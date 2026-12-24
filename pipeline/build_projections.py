@@ -85,6 +85,24 @@ def team_profiles(pbp, season):
         prof[t]['def_int'] = float((d.interception.sum() + 0.022 * 200) / (len(pa) + 200))
     return prof
 
+def redistribute(u, out_ids, pos_map):
+    """Drop ruled-out players and hand their target/carry/red-zone shares to teammates at the same position
+    (in proportion to each teammate's own share); with no teammate at his position, to everyone remaining."""
+    moved = []
+    for pid in [p for p in out_ids if p in u]:
+        d = u.pop(pid); moved.append(pid)
+        pos = pos_map.get(pid, 'WR')
+        for k in ('tgt', 'rsh', 'rz', 'gl'):
+            same = [q for q in u if pos_map.get(q) == pos and u[q][k] > 0] or [q for q in u if u[q][k] > 0]
+            tot = sum(u[q][k] for q in same)
+            for q in same:
+                u[q][k] += d[k] * u[q][k] / tot
+    return moved
+
+def names_of(r, pid):
+    m = r[r.gsis_id == pid]
+    return m.full_name.iloc[0] if len(m) else pid
+
 def player_usage(pbp, season, team, roster_ok, played):
     p = pbp[(pbp.season == season) & (pbp.season_type == 'REG') & (pbp.posteam == team) & (pbp.two_point_attempt != 1)]
     p = p[p.play_type.isin(['pass', 'run'])]
@@ -338,7 +356,9 @@ def main():
             o_out = {byname[props.norm_name(n)] for n in ovr.get('out', []) if props.norm_name(n) in byname}
             o_qb = byname.get(props.norm_name(ovr.get('qb', {}).get(team, '')))
             ok = (ok | o_act | ({o_qb} if o_qb else set())) - o_out
-            u = player_usage(pbp, a.season, team, ok, played)
+            u = player_usage(pbp, a.season, team, ok | o_out, played)
+            moved = redistribute(u, o_out, pos_map)
+            if moved: print(team, 'workload of', [names_of(r, x) for x in moved], 'given to teammates')
             # starting QB: most dropbacks in team's most recent game among active QBs
             tp = cur_season[(cur_season.posteam == team) & (cur_season.qb_dropback == 1)]
             lastg = tp[tp.week == tp.week.max()]

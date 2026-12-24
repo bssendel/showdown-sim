@@ -68,7 +68,7 @@ When Pinnacle, BetOnline or Bookmaker post a player prop (pass/rush/rec yards, r
 Draws keep their order, so a sim where the game shoots out is still that player's big game: correlations, exported sims, medians and ceilings stay consistent. Players without props, kickers and DSTs stay on the model. Props come from `props/*.csv` (see props/README.md) or `site/props_raw.json` from an odds-service step. With neither, the build is the pure model. `--no-props` forces that.
 
 ## Manual overrides
-`overrides.json` covers lineup news the weekly nflverse roster hasn't caught yet: `qb` (team -> starting QB), `active` (project a player listed inactive), `out` (drop a player). It is ignored after its `until` date. Overridden players are marked "manual" in the Check column.
+`overrides.json` covers lineup news the weekly nflverse roster hasn't caught yet: `qb` (team -> starting QB), `active` (project a player listed inactive), `out` (drop a player; his targets, carries and red-zone shares go to teammates at his position). It is ignored after its `until` date. Overridden players are marked "manual" in the Check column.
 
 ## Salaries
 The build pulls DraftKings showdown salaries automatically (`pipeline/fetch_dk_salaries.py`) and the site preloads them.
