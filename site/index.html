@@ -168,6 +168,7 @@ em.up{color:var(--up)}em.dn{color:var(--dn)}
 .picks.three{grid-template-columns:repeat(3,minmax(0,1fr));max-width:820px}
 @media(max-width:600px){.picks.three{grid-template-columns:minmax(0,1fr)}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+footer.disclaimer{max-width:1100px;margin:0 auto;padding:8px 20px 28px;text-align:center;color:var(--mute);font-size:12px}
 </style>
 </head>
 <body>
@@ -204,12 +205,13 @@ em.up{color:var(--up)}em.dn{color:var(--dn)}
 <div class="scroll"><table id="tbl"><thead><tr id="hd"></tr></thead><tbody id="bd"></tbody></table></div>
 <p class="hint" id="hint">Load the DraftKings showdown salary CSV for this game to add salary and points per $1K. Click a column to sort.</p>
 <div class="notes">
-<div><h2>How it is built</h2><p>Vegas total and spread set each team's implied points. Every simulation draws a final score and margin, then pass and rush volume that reacts to game script, splits targets and carries by each player's recent share (last six games, recency weighted), and samples yards from that player's own plays blended with his position. Touchdowns follow the team's simulated score and red-zone and goal-line roles. Kickers and defenses come from the same simulated scores, so every row in a game is correlated. When Pinnacle, BetOnline or Bookmaker post a player prop, the vig is removed, the books that posted it are averaged, and that player's simulations are moved to match, so his median, ceiling and lineup builds follow the sharp number. The Check column says which props were used and what the model alone had.</p></div>
+<div><h2>How it is built</h2><p>Vegas total and spread set each team's implied points. Every simulation draws a final score and margin, then pass and rush volume that reacts to game script, splits targets and carries by each player's recent share (last six games, recency weighted), and samples yards from that player's own plays blended with his position. Touchdowns follow the team's simulated score and red-zone and goal-line roles. Kickers and defenses come from the same simulated scores, so every row in a game is correlated. When Pinnacle, BetOnline or Bookmaker post a player prop, the vig is removed, the books that posted it are averaged, and that player's simulations are moved to match, so his median, ceiling and lineup builds follow the sharp number.</p></div>
 <div><h2>Reading the numbers</h2><p>Median is the 50th percentile outcome. Ceiling is the 90th percentile. Captain is the same outcome times 1.5. Hit 20+ is the share of simulations with 20 or more Flex points. In a backtest of weeks 10 to 14, players beat their median 50% of the time and their ceiling about 11% of the time.</p></div>
-<div><h2>What it does not know</h2><p>Injury news after the last weekly roster and injury report, weather, and late role changes. Rows flagged "missed last game" or with a report status deserve a check before lock. The starting QB is whoever took most dropbacks last game and is still active.</p></div>
+<div><h2>What it does not know</h2><p>Injury news after the last weekly roster and injury report, weather, and late role changes. Check injury news before lock. The starting QB is whoever took most dropbacks last game and is still active.</p></div>
 </div>
 </section>
 </div></main>
+<footer class="disclaimer">Showdown Sim projections are an in-house proprietary blend. For entertainment and informational purposes only.</footer>
 </div>
 <script src="opt.js"></script>
 <script src="ui-opt.js"></script>
@@ -222,8 +224,7 @@ let D=null,game='',slot='flex',sortKey='med',asc=false,SAL={};
 const cols=[
  ['player','Player',r=>esc(r.player)],['pos','Pos',r=>`<span class="pos">${esc(r.pos)}</span>`],['team','Team',r=>esc(r.team)],
  ['med','Median',r=>f1(r.med),'n'],['ceil','Ceiling',r=>f1(r.ceil),'ceil'],['mean','Mean',r=>f1(r.mean)],['p20','Hit 20+',r=>r.p20==null?'':Math.round(r.p20*100)+'%'],
- ['salary','Salary',r=>r.salary?'$'+r.salary.toLocaleString():''],['vmed','Med / $1K',r=>f1(r.vmed)],['vceil','Ceil / $1K',r=>f1(r.vceil)],
- ['line','Avg line',r=>esc(r.line)],['flag','Check',r=>esc(r.flag),'flag']];
+ ['salary','Salary',r=>r.salary?'$'+r.salary.toLocaleString():''],['vmed','Med / $1K',r=>f1(r.vmed)],['vceil','Ceil / $1K',r=>f1(r.vceil)]];
 const line=r=>{const a=[];if(r.avg_pass_yd!=null)a.push(Math.round(r.avg_pass_yd)+' pass yd',(+r.avg_pass_td).toFixed(1)+' pTD');
  if(r.avg_rush>=1)a.push((+r.avg_rush).toFixed(1)+' car',Math.round(r.avg_rush_yd)+' rush yd');
  if(r.avg_tgt>=1)a.push((+r.avg_tgt).toFixed(1)+' tgt',Math.round(r.avg_rec_yd)+' rec yd');
@@ -281,9 +282,9 @@ $('sal').onchange=async e=>{
  if(gid!==game){location.hash=gid;return}
  sortKey='vmed';asc=false;salbar();draw();window.OPTUI&&OPTUI.refresh()};
 $('copy').onclick=async()=>{
- const R=rows(),h=['player','pos','team','opp','slot','median','ceiling','mean','salary','median_per_1k','ceiling_per_1k','check'];
+ const R=rows(),h=['player','pos','team','opp','slot','median','ceiling','mean','salary','median_per_1k','ceiling_per_1k'];
  const c=v=>{v=String(v??'');return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
- const txt=[h.join(',')].concat(R.map(r=>[r.player,r.pos,r.team,r.opp,slot,f1(r.med),f1(r.ceil),f1(r.mean),r.salary||'',f1(r.vmed),f1(r.vceil),r.flag].map(c).join(','))).join('\n');
+ const txt=[h.join(',')].concat(R.map(r=>[r.player,r.pos,r.team,r.opp,slot,f1(r.med),f1(r.ceil),f1(r.mean),r.salary||'',f1(r.vmed),f1(r.vceil)].map(c).join(','))).join('\n');
  try{await navigator.clipboard.writeText(txt);$('copy').textContent='Copied'}catch(_){$('copy').textContent='Copy blocked'}setTimeout(()=>$('copy').textContent='Copy CSV',1600)};
 const view=v=>{for(const b of document.querySelectorAll('.views button'))b.setAttribute('aria-selected',b.dataset.v===v);
  for(const x of ['proj','quick','adv'])$('v-'+x).hidden=x!==v;$('results').hidden=v==='proj';try{localStorage.setItem('sd-view',v)}catch(_){}};
