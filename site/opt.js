@@ -41,6 +41,8 @@ function lineupOk(c, F, S, teams) {
     const rbTeams = new Set(all.filter(p => p.pos === 'RB').map(p => p.team));
     if (rbTeams.size < 2) return false;
   }
+  // flex team (Quick build): most of the flex from that team; with a captain from the other team, a 2-4 (or 1-5)
+  if (S.flexTeam && F.filter(p => p.team === S.flexTeam).length < (c.team === S.flexTeam ? 3 : 4)) return false;
   if (S.noOppDst && c.pos !== 'DST' && F.some(p => p.pos === 'DST' && p.team !== c.team)) return false;
   for (const g of S.groups) {
     const n = all.filter(p => groupHas(g, p)).length;
@@ -199,13 +201,28 @@ function optimize(P, S, sims, seed, game) {
     for (const c of P) if (S.cptPos[c.pos] && c.cpt && !S.excl[c.pid] && (!S.cptOnly || !S.cptOnly.length || S.cptOnly.includes(c.pid))) {
       const more = scoreAll(enumerate(P, { ...S, cptOnly: [c.pid] }, seen.has(c.pid) ? 150 : 300), S, sims);
       cands = cands.concat(more); total += more.length;
+      // stacking rule 2 wants a pass-catcher captain's QB in the flex: make sure those builds are in the pool too
+      const qb = S.stackRules && /^(WR|TE)$/.test(c.pos) && P.find(q => q.team === c.team && q.pos === 'QB' && q.flex && !S.excl[q.pid]);
+      const seeds = [];
+      if (qb && !S.locks[qb.pid]) seeds.push([qb]);
+      // rule 1 wants a QB captain with 2+ of his pass catchers: seed pairs of his top four
+      if (S.stackRules && c.pos === 'QB') {
+        const pc = P.filter(q => q.team === c.team && /^(WR|TE|RB)$/.test(q.pos) && q.flex && !S.excl[q.pid] && !S.locks[q.pid]).sort((a, b) => b.med - a.med).slice(0, 4);
+        for (let a = 0; a < pc.length; a++) for (let b = a + 1; b < pc.length; b++) seeds.push([pc[a], pc[b]]);
+      }
+      for (const sd of seeds) {
+        const locks = { ...S.locks }; for (const q of sd) locks[q.pid] = 'flex';
+        const m2 = scoreAll(enumerate(P, { ...S, cptOnly: [c.pid], locks }, 120), S, sims);
+        cands = cands.concat(m2); total += m2.length;
+      }
     }
   }
   if (!cands.length) return { lineups: [], msg: 'No valid lineup fits these rules. Loosen locks, salary or stacking rules.' };
   const rng = mulberry(seed || 1), out = [], cnt = {}, N = S.n;
   // stacking rules 1-3 are shares of a lineup type: [type, satisfies, minimum share]
   const RULES = [
-    [L => L.c.pos === 'QB', L => L.F.filter(p => p.team === L.c.team && /^(WR|TE|RB)$/.test(p.pos)).length >= 2, 0.8],
+    // rule 1; a QB captain against the user's flex team only has room for QB + 1 (2-4), so there it asks for 1
+    [L => L.c.pos === 'QB', L => L.F.filter(p => p.team === L.c.team && /^(WR|TE|RB)$/.test(p.pos)).length >= (S.flexTeam && L.c.team !== S.flexTeam ? 1 : 2), 0.8],
     [L => /^(WR|TE)$/.test(L.c.pos), L => L.F.some(p => p.team === L.c.team && p.pos === 'QB'), 0.8],
     [L => L.c.pos === 'RB' && L.F.filter(p => p.team === L.c.team).length === 4, L => L.F.some(p => p.team === L.c.team && p.pos === 'DST'), 0.5],
     // 5-1 lineups (either team stacked): the lone "run back" is a QB in at most 20%, a WR/TE in more than 50%

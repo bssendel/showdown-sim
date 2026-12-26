@@ -130,12 +130,13 @@ function renderQuick() {
    <li><h3>Pick up to 3 captains you'd like to see <span class="sub">(${Q.cpts.length} of 3)</span></h3>
     <div class="cgrid">${pool.map(p => `<button type="button" class="cap" data-pid="${esc(p.pid)}" aria-pressed="${Q.cpts.includes(p.pid)}"><b>${esc(p.name)}</b><span>${esc(p.pos)} ${esc(p.team)} · CPT ${money(p.cpt)}</span>${line(L1, p, 1.5)}</button>`).join('')}</div></li>
    <li><h3>How many different captains do you want in your pool?</h3><div class="picks three">${opt('pool', '1-3', '1 to 3', 'Your picks, plus up to 3 total')}${opt('pool', '3-5', '3 to 5', 'Your picks lead, a few others mixed in')}${opt('pool', '5+', 'More than 5', 'Your picks lead, wide captain spread')}</div></li>
+   <li><h3>Which team do you want most of your flex players from?</h3><div class="picks three">${opt('flexTeam', g.away, g.away, '3+ of 5 flex; 2-4 builds when your captain is ' + g.home)}${opt('flexTeam', g.home, g.home, '3+ of 5 flex; 2-4 builds when your captain is ' + g.away)}${opt('flexTeam', 'any', 'Indifferent', 'Flex from either team')}</div></li>
    <li><h3>How many lineups do you want?</h3>
     <div class="nrow">${[5, 20, 50, 100, 150].map(k => `<button type="button" class="pick nb" data-k="n" data-v="${k}" aria-pressed="${+Q.n === k}">${k}</button>`).join('')}
     <label class="nin">Or any number, 5 to 150<input id="q-n" type="number" min="5" max="150" inputmode="numeric" value="${esc(Q.n)}"></label></div></li>
   </ol>
   <div class="ctl"><button class="go" id="q-go" type="button"${ready() && (!L1 || L1.st) ? '' : ' disabled'}>${Q.n ? `Build my ${+Q.n} lineups` : 'Build my lineups'}</button>
-  <span class="sub" id="q-need">${ready() ? 'Built only from the simulated games where your total and spread picks hit, using the projections on the right. Each player you like is in at least half the lineups, your fades in at most 15%, and your captains lead the captain spot, with the pool size you chose.' + (Q.flow === 'grind' ? ' Grind: every lineup has a kicker or defense, or else a running back from each team, and is ranked by its simulated median, not its ceiling.' : '') : `Answer all seven to build (${missing().join(', ')} left).`}</span></div>
+  <span class="sub" id="q-need">${ready() ? 'Built only from the simulated games where your total and spread picks hit, using the projections on the right. Each player you like is in at least half the lineups, your fades in at most 15%, and your captains lead the captain spot, with the pool size you chose.' + (Q.flexTeam && Q.flexTeam !== 'any' ? ` Most of the flex comes from ${Q.flexTeam}: 3 or more of 5, and 4 or more (a 2-4 build) when the captain is from the other team.` : '') + (Q.flow === 'grind' ? ' Grind: every lineup has a kicker or defense, or else a running back from each team, and is ranked by its simulated median, not its ceiling.' : '') : `Answer all eight to build (${missing().join(', ')} left).`}</span></div>
   </div><aside class="live" id="q-live">${livePanel(g, L1)}</aside></div>
   <div id="q-said"></div>`;
 }
@@ -163,7 +164,7 @@ function livePanel(g, L) {
   <p class="sub">+/− compares each number with the baseline projection before your picks.</p>`;
 }
 const missing = () => [['total', 'total'], ['side', 'spread']].filter(([k]) => !Q[k]).map(([, t]) => t).concat(Q.likes.length ? [] : ['offensive player'])
-  .concat(Q.fadeDone ? [] : ['fades'], Q.cpts.length ? [] : ['captains'], Q.pool ? [] : ['captain pool'], Q.n ? [] : ['lineup count']);
+  .concat(Q.fadeDone ? [] : ['fades'], Q.cpts.length ? [] : ['captains'], Q.pool ? [] : ['captain pool'], Q.flexTeam ? [] : ['flex team'], Q.n ? [] : ['lineup count']);
 const ready = () => !missing().length;
 // each team's main quarterback (highest projection) for the shootout definition
 function qbs() { const out = []; for (const t of new Set(P.map(p => p.team))) { const q = P.filter(p => p.team === t && p.pos === 'QB').sort((a, b) => b.med - a.med)[0]; if (q) out.push(q.pid); } return out; }
@@ -176,6 +177,7 @@ function quickSettings() {
   const favCap = { '3-5': 0.7, '5+': 0.5 }[Q.pool] || 1;
   for (const pid of Q.cpts) S2.cptFav[pid] = Math.min(PL[2] / Q.cpts.length, Q.cpts.length === 1 ? 1 : Q.cpts.length === 2 ? 0.6 : 0.4);
   for (const pid of Q.fades) S2.maxExp[pid] = 0.15;
+  if (Q.flexTeam && Q.flexTeam !== 'any') S2.flexTeam = Q.flexTeam;
   S2.stackRules = true; // Bryan's if/then stacking rules
   if (Q.flow === 'grind') { S2.objective = 'simmed'; S2.grindRule = true; } // floor; K/DST or an RB from each team // "not much of": at most 15% of lineups
   // split captains evenly with a little room: 1 = every lineup, 2 = up to 60% each, 3 = up to 40% each
