@@ -205,9 +205,9 @@ footer.disclaimer{max-width:1100px;margin:0 auto;padding:8px 20px 28px;text-alig
 <div class="scroll"><table id="tbl"><thead><tr id="hd"></tr></thead><tbody id="bd"></tbody></table></div>
 <p class="hint" id="hint">Load the DraftKings showdown salary CSV for this game to add salary and points per $1K. Click a column to sort.</p>
 <div class="notes">
-<div><h2>How it is built</h2><p>Vegas total and spread set each team's implied points. Every simulation draws a final score and margin, then pass and rush volume that reacts to game script, splits targets and carries by each player's recent share (last six games, recency weighted), and samples yards from that player's own plays blended with his position. Touchdowns follow the team's simulated score and red-zone and goal-line roles. Kickers and defenses come from the same simulated scores, so every row in a game is correlated. When Pinnacle, BetOnline or Bookmaker post a player prop, the vig is removed, the books that posted it are averaged, and that player's simulations are moved to match, so his median, ceiling and lineup builds follow the sharp number.</p></div>
+<div><h2>How it is built</h2><p>Every game is simulated thousands of times with an in-house proprietary blend of team, player and market inputs. Every player in a game comes from the same simulations, so their outcomes are correlated, and the lineup builder uses those same simulations.</p></div>
 <div><h2>Reading the numbers</h2><p>Median is the 50th percentile outcome. Ceiling is the 90th percentile. Captain is the same outcome times 1.5. Hit 20+ is the share of simulations with 20 or more Flex points. In a backtest of weeks 10 to 14, players beat their median 50% of the time and their ceiling about 11% of the time.</p></div>
-<div><h2>What it does not know</h2><p>Injury news after the last weekly roster and injury report, weather, and late role changes. Check injury news before lock. The starting QB is whoever took most dropbacks last game and is still active.</p></div>
+<div><h2>What it does not know</h2><p>Breaking injury news, weather and late role changes after the last update. Check injury news before lock.</p></div>
 </div>
 </section>
 </div></main>

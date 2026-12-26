@@ -39,7 +39,7 @@ jobs:
           PROPS_DAYS: ${{ inputs.props_days || '2' }}
         run: |
           python pipeline/fetch_props.py
-          if [ -f site/props_raw.json ]; then python pipeline/build_projections.py --sims 20000; fi
+          if [ -f site/props_raw.json ]; then python pipeline/build_projections.py --sims 20000; rm -f site/props_raw.json; fi
       - name: DraftKings salaries (auto pull + any CSVs in salaries/)
         run: python pipeline/fetch_dk_salaries.py
       - uses: actions/configure-pages@v5
