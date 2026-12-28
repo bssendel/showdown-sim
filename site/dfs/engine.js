@@ -1,0 +1,233 @@
+/* Two-game Classic slate engine (pure functions, no DOM). Uses OPT.condition from ../opt.js.
+   Each game's simulations are filtered by that game's own picks, then the two games are paired into slate
+   simulations (games are independent; players inside a game stay correlated). Candidate lineups are the best
+   rosters for many small random batches of those simulated slates, so the correlations shape them; each is then
+   ranked by its 90th-percentile total and N are picked under the exposure rules. */
+(function (root) {
+'use strict';
+const CAP = 50000, DRAWS = 12000, CATCH = { WR: 1, TE: 1, RB: 1 };
+
+function defaults() {
+  return { n: 20, objective: 'sim', randomness: 0, minUnique: 2, maxExpAll: 0.75, minSal: 0, maxSal: CAP,
+    stack: 0, back: '', lean: '', leanMin: 5, noOppDst: false,
+    locks: {}, excl: {}, minExp: {}, maxExp: {}, proj: {}, qbMax: {}, qbMin: {}, qbOnly: [], qbCount: 0,
+    script: { games: {}, hit: [], fades: [] } };
+}
+function mulberry(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function shuffled(n, rng) { const a = Uint32Array.from({ length: n }, (_, i) => i); for (let i = n - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+
+// one game's sims under the user's picks for that game: { sims, share, changed }
+function conditionGame(sims, script, game) {
+  const own = ids => (ids || []).filter(pid => sims.row[pid] != null), pick = (script.games || {})[game.game_id] || {};
+  const sc = { total: pick.total || '', side: pick.side || '', hit: own(script.hit), fades: own(script.fades) };
+  const cs = root.OPT.condition(sims, sc, game);
+  return cs ? { sims: cs, share: cs.share, changed: true } : { sims, share: 1, changed: false };
+}
+function pairGames(list, seed) {
+  // list = [{sims}, {sims}]; every matching simulated game is used before any repeats
+  const rng = mulberry(seed || 11), row = {}, blocks = [];
+  let P = 0;
+  for (const { sims } of list) {
+    const idx = new Uint32Array(DRAWS);
+    for (let k = 0; k < DRAWS; k += sims.n) idx.set(shuffled(sims.n, rng).subarray(0, Math.min(sims.n, DRAWS - k)), k);
+    blocks.push(idx); for (const pid in sims.row) row[pid] = P++;
+  }
+  const a = new Int16Array(P * DRAWS);
+  list.forEach(({ sims }, b) => { for (const pid in sims.row) { const o = sims.row[pid] * sims.n, t = row[pid] * DRAWS, idx = blocks[b]; for (let i = 0; i < DRAWS; i++) a[t + i] = sims.a[o + idx[i]]; } });
+  return { n: DRAWS, scale: list[0].sims.scale, a, row };
+}
+
+// ---------------------------------------------------------------- lineup rules
+const partners = (L, q) => L.filter(p => p !== q && p.team === q.team && CATCH[p.pos]);
+function stackOk(L, q, S) {
+  if (S.stack) { const m = partners(L, q); if (m.length < S.stack || !m.some(p => p.pos !== 'RB')) return false; }
+  if (S.back) { const b = L.filter(p => p.team === q.opp && CATCH[p.pos]).length; if (S.back === 'yes' ? !b : b) return false; }
+  return !(S.noOppDst && L.some(p => p.pos === 'DST' && p.team === q.opp));
+}
+function valid(L, S) {
+  const c = {}, g = {}; let sal = 0;
+  for (const p of L) { c[p.pos] = (c[p.pos] || 0) + 1; g[p.gid] = (g[p.gid] || 0) + 1; sal += p.sal; }
+  if (L.length !== 9 || new Set(L).size !== 9 || c.QB !== 1 || c.DST !== 1 || !(c.RB >= 2 && c.WR >= 3 && c.TE >= 1)) return false;
+  if (sal > S.maxSal || sal < S.minSal || Object.keys(g).length < 2) return false;
+  if (S.lean && (g[S.lean] || 0) < S.leanMin) return false;
+  return stackOk(L, L.find(p => p.pos === 'QB'), S);
+}
+
+// all k-subsets of arr that contain every forced player of that position
+function sets(arr, k, force, q, S) {
+  const must = arr.filter(p => force.has(p.pid)), rest = arr.filter(p => !force.has(p.pid)), out = [];
+  if (must.length > k) return out;
+  // each set also carries its counts from the lean game, the quarterback's team and his opponent, for quick rule checks
+  const mk = ps => { let w = 0, s = 0, v = 0, g = 0, m = 0, b = 0; for (const p of ps) { w += p.w; s += p.sal; v += p.v; if (p.gid === S.lean) g++; if (CATCH[p.pos]) { if (p.team === q.team) m++; else if (p.team === q.opp) b++; } } out.push({ ps, w, s, v, g, m, b }); };
+  const cur = must.slice();
+  (function rec(i) { if (cur.length === k) return mk(cur.slice()); for (let j = i; j <= rest.length - (k - cur.length); j++) { cur.push(rest[j]); rec(j + 1); cur.pop(); } })(0);
+  return out.sort((a, b) => b.w - a.w);
+}
+// best K rosters around quarterback q for player values v (branch and bound on salary-adjusted value)
+function solve(pool, q, S, force, K) {
+  const by = { RB: [], WR: [], TE: [], DST: [] };
+  for (const p of pool) if (by[p.pos]) by[p.pos].push(p);
+  const need = [['RB', 2], ['WR', 3], ['TE', 1], ['DST', 1]];
+  if (need.some(([k, n]) => by[k].length < n)) return [];
+  // price of a salary dollar: the level at which the best unconstrained roster just fits the cap
+  let lo = 0, hi = 0.01;
+  for (let it = 0; it < 14; it++) {
+    const l = (lo + hi) / 2, w = p => p.v - l * p.sal; let s = q.sal; const left = [];
+    for (const [k, n] of need) { const a = by[k].slice().sort((x, y) => w(y) - w(x)); for (let i = 0; i < n; i++) s += a[i].sal; if (k !== 'DST' && a[n]) left.push(a[n]); }
+    left.sort((x, y) => w(y) - w(x)); if (left[0]) s += left[0].sal;
+    if (s > S.maxSal) lo = l; else hi = l;
+  }
+  const lam = hi; for (const p of pool) p.w = p.v - lam * p.sal;
+  const trim = (k, n) => {
+    const a = by[k].sort((x, y) => y.w - x.w), keep = new Set(a.slice(0, n));
+    for (const p of a) if (force.has(p.pid)) keep.add(p);
+    if (S.stack) a.filter(p => p.team === q.team).slice(0, k === 'WR' ? 3 : 1).forEach(p => keep.add(p));
+    if (S.back === 'yes') a.filter(p => p.team === q.opp).slice(0, k === 'WR' ? 2 : 1).forEach(p => keep.add(p));
+    if (S.lean) a.filter(p => p.gid === S.lean).slice(0, k === 'WR' ? 4 : 2).forEach(p => keep.add(p));
+    return [...keep];
+  };
+  const RB = trim('RB', 8), WR = trim('WR', 10), TE = trim('TE', 5), D = sets(by.DST, 1, force, q, S), base = q.v - lam * q.sal + lam * S.maxSal;
+  const top = []; let min = -Infinity;
+  for (const [nr, nw, nt] of [[3, 3, 1], [2, 4, 1], [2, 3, 2]]) {
+    const R = sets(RB, nr, force, q, S), W = sets(WR, nw, force, q, S), T = sets(TE, nt, force, q, S);
+    if (!R.length || !W.length) continue;
+    const A = []; for (const t of T) for (const d of D) A.push({ w: t.w + d.w, s: t.s + d.s, v: t.v + d.v, g: t.g + d.g, m: t.m, b: t.b, ps: [...t.ps, ...d.ps] });
+    A.sort((a, b) => b.w - a.w);
+    for (const a of A) {
+      if (base + a.w + R[0].w + W[0].w <= min) break;
+      for (const r of R) {
+        if (base + a.w + r.w + W[0].w <= min) break;
+        const s0 = q.sal + a.s + r.s, v0 = q.v + a.v + r.v;
+        const g0 = S.lean ? S.leanMin - a.g - r.g - (q.gid === S.lean ? 1 : 0) : 0, m0 = S.stack - a.m - r.m, b0 = a.b + r.b;
+        for (const x of W) {
+          if (base + a.w + r.w + x.w <= min) break;
+          const v = v0 + x.v; if (s0 + x.s > S.maxSal || v <= min || x.g < g0 || x.m < m0 || (S.back && (b0 + x.b > 0) !== (S.back === 'yes'))) continue;
+          const L = [q, ...r.ps, ...x.ps, ...a.ps]; if (!valid(L, S)) continue;
+          top.push({ L, v }); top.sort((m, n) => n.v - m.v); if (top.length > K) top.pop(); if (top.length === K) min = top[K - 1].v;
+        }
+      }
+    }
+  }
+  return top.map(t => t.L);
+}
+
+// ---------------------------------------------------------------- scoring
+const HI = 6000, hist = new Int32Array(HI);
+function simScore(L, joint, proj) {
+  const n = joint.n, tot = new Int32Array(n);
+  for (const p of L) {
+    const o = joint.row[p.pid] * n, a = joint.a;
+    // a user's own projection shifts that player's draws so his median lands on it
+    const sh = proj && proj[p.pid] != null && proj[p.pid] !== '' ? Math.round((proj[p.pid] - p.med) * joint.scale) : 0;
+    for (let i = 0; i < n; i++) tot[i] += a[o + i] + sh;
+  }
+  hist.fill(0); let sum = 0;
+  for (let i = 0; i < n; i++) { const t = tot[i]; sum += t; hist[t < 0 ? 0 : t >= HI ? HI - 1 : t]++; }
+  const at = f => { let c = 0; const k = f * n; for (let i = 0; i < HI; i++) { c += hist[i]; if (c > k) return i / joint.scale; } return HI / joint.scale; };
+  return { p90: at(0.9), med: at(0.5), mean: sum / n / joint.scale };
+}
+const gauss = rng => Math.sqrt(-2 * Math.log(1 - rng())) * Math.cos(2 * Math.PI * rng());
+
+// games: [{game, sims}, {game, sims}]; tick(share) is awaited now and then so a page can repaint
+async function optimize(P, S, games, seed, tick) {
+  const t0 = Date.now(), rng = mulberry(seed || 1), N = S.n;
+  const cg = games.map(g => conditionGame(g.sims, S.script, g.game));
+  const thin = cg.findIndex(c => c.sims.n < 100);
+  if (thin >= 0) return { lineups: [], msg: `Only ${cg[thin].sims.n} of the simulated ${games[thin].game.away} @ ${games[thin].game.home} games match those picks, too few to build from. Change one and build again.` };
+  const stats = Object.assign({}, ...cg.map(c => c.changed ? root.OPT.playerStats(c.sims) : {}));
+  P = P.filter(p => p.sal && !S.excl[p.pid] && p.pos !== 'K').map(p => ({ ...p, ...(stats[p.pid] || {}) }));
+  const joint = pairGames(cg, seed);
+  P = P.filter(p => joint.row[p.pid] != null);
+  P.forEach((p, i) => { p.i = i; const o = S.proj[p.pid]; p.dv = o != null && o !== '' ? o - p.med : 0; });
+  const id = new Map(P.map(p => [p.pid, p]));
+  const locked = Object.keys(S.locks).filter(pid => S.locks[pid] && id.has(pid));
+  const lockQ = locked.map(pid => id.get(pid)).filter(p => p.pos === 'QB');
+  let qbs = P.filter(p => p.pos === 'QB' && (!S.qbOnly.length || S.qbOnly.includes(p.pid)));
+  if (lockQ.length) qbs = lockQ.length === 1 ? lockQ : [];
+  if (!qbs.length) return { lineups: [], msg: 'No quarterback fits these rules. Check the quarterback locks and exclusions.' };
+  const capOf = pid => { const p = id.get(pid), m = S.maxExp[pid] != null ? S.maxExp[pid] : S.locks[pid] ? 1 : p.pos === 'QB' ? (S.qbMax[pid] != null ? S.qbMax[pid] : qbs.length === 1 ? 1 : S.maxExpAll) : S.maxExpAll; return Math.max(0, Math.floor(m * N + 1e-9)); };
+  const needOf = pid => Math.min(capOf(pid), Math.ceil(Math.max(S.minExp[pid] || 0, S.qbMin[pid] || 0) * N - 1e-9));
+  const wants = P.filter(p => p.pos !== 'QB' && S.minExp[p.pid] > 0), few = P.filter(p => S.maxExp[p.pid] != null && S.maxExp[p.pid] < 0.3);
+
+  const cands = [], seen = new Set();
+  const add = Ls => { let k = 0; for (const L of Ls) { const key = L.map(p => p.i).sort((a, b) => a - b).join(); if (seen.has(key)) continue; seen.add(key); const r = simScore(L, joint, S.proj);
+    cands.push({ L, r, q: L[0], ids: new Set(L.map(p => p.pid)), sal: L.reduce((a, p) => a + p.sal, 0), base: S.objective === 'median' ? r.med : r.p90 }); k++; } return k; };
+  // one search: values are a player's average over a few random simulated slates, blended with his usual outlook
+  const search = (q, force, ban, share) => {
+    const m = 6 + Math.floor(rng() * 10), pick = Array.from({ length: m }, () => Math.floor(rng() * joint.n));
+    const up = S.objective === 'median' ? 0 : 0.5, pool = [];
+    for (const p of P) {
+      if ((p.pos === 'QB' && p !== q) || (!force.has(p.pid) && (ban.has(p.pid) || (p !== q && rng() < share)))) continue;
+      let s = 0; const o = joint.row[p.pid] * joint.n; for (const i of pick) s += joint.a[o + i];
+      p.v = 0.5 * s / m / joint.scale + 0.5 * (p.med + up * (p.ceil - p.med)) + p.dv;
+      pool.push(p);
+    }
+    return add(solve(pool, q, S, force, 6));
+  };
+  const rounds = Math.max(500, Math.min(1100, 400 + 5 * N));
+  for (let i = 0; i < rounds; i++) {
+    const force = new Set(locked);
+    wants.forEach((p, k) => { if (rng() < 0.65) force.add(p.pid); });
+    const ban = new Set(few.filter(p => !force.has(p.pid) && rng() < 0.85).map(p => p.pid));
+    const q = qbs[i % qbs.length];
+    if (!search(q, force, ban, 0.15) && !force.size) search(q, force, new Set(), 0);
+    if (tick && i % 12 === 0) await tick(i / rounds);
+  }
+
+  const out = [], cnt = {}, used = new Set(), qset = new Set();
+  const noiseSd = S.randomness / 100;
+  let refills = 0;
+  while (out.length < N) {
+    const left = N - out.length;
+    const owe = Object.fromEntries(P.map(p => [p.pid, needOf(p.pid) - (cnt[p.pid] || 0)]).filter(x => x[1] > 0));
+    const must = Object.keys(owe).filter(pid => id.get(pid).pos !== 'QB' && owe[pid] >= left);
+    // quarterbacks owed lineups: once they fill every remaining spot, only they qualify
+    const owedQ = Object.keys(owe).filter(pid => id.get(pid).pos === 'QB'), qTight = owedQ.reduce((a, pid) => a + owe[pid], 0) >= left;
+    const fresh = Math.min(S.qbCount || 0, qbs.length, N) - qset.size;
+    const noise = {}; if (noiseSd) for (const p of P) noise[p.pid] = gauss(rng) * noiseSd * p.med;
+    let best = null, bs = -Infinity;
+    for (const c of cands) {
+      if (c.dead) continue;
+      let sc = c.base; if (noiseSd) for (const pid of c.ids) sc += noise[pid];
+      if (sc <= bs) continue;
+      if (qTight && !owedQ.includes(c.q.pid)) continue;
+      if (fresh >= left && qset.has(c.q.pid)) continue;
+      if (must.some(pid => !c.ids.has(pid))) continue;
+      let ok = true; for (const pid of c.ids) if ((cnt[pid] || 0) + 1 > capOf(pid)) { ok = false; break; }
+      if (ok) { best = c; bs = sc; }
+    }
+    if (!best) {
+      // ran out of room: search again without the players at their limit and with the ones still owed
+      if (refills++ >= 12) break;
+      const full = new Set(P.filter(p => (cnt[p.pid] || 0) + 1 > capOf(p.pid)).map(p => p.pid)), force = new Set([...locked, ...must]);
+      const qs = qbs.filter(q => !full.has(q.pid) && (!qTight || owedQ.includes(q.pid)));
+      if (!qs.length || [...force].some(pid => full.has(pid))) break;
+      for (let i = 0; i < 24; i++) search(qs[i % qs.length], force, full, i % 2 ? 0.25 : 0.1);
+      for (const c of cands) if (!c.dead && out.some(o => overlap(o, c) > 9 - S.minUnique)) c.dead = true;
+      if (tick) await tick(1);
+      continue;
+    }
+    best.dead = true; out.push(best); qset.add(best.q.pid);
+    for (const pid of best.ids) cnt[pid] = (cnt[pid] || 0) + 1;
+    for (const c of cands) if (!c.dead && overlap(best, c) > 9 - S.minUnique) c.dead = true;
+  }
+  const lineups = out.map(c => ({ slots: slots(c.L), q: c.q, sal: c.sal, sim: c.r, med: c.L.reduce((a, p) => a + p.med, 0), ceil: c.L.reduce((a, p) => a + p.ceil, 0),
+    stack: partners(c.L, c.q).length, back: c.L.filter(p => p.team === c.q.opp && CATCH[p.pos]).length, split: games.map(g => c.L.filter(p => p.gid === g.game.game_id).length) }));
+  const secs = ((Date.now() - t0) / 1000).toFixed(1);
+  let msg = !cands.length ? 'No valid lineup fits these rules. Loosen the locks, salary or stacking choices.'
+    : out.length < N ? `Built ${out.length} of ${N} lineups; the exposure, uniqueness or lock rules ran out of room.` : `Built ${out.length} lineups from ${cands.length.toLocaleString()} candidates in ${secs}s.`;
+  if (out.length && cg.some(c => c.changed)) msg += ` Built from the simulated games that match your picks (${games.map((g, i) => `${g.game.away} @ ${g.game.home}: ${Math.round(cg[i].share * 100)}%`).join(', ')}); medians and ceilings shown are for those games.`;
+  return { lineups, count: cnt, msg, cands: cands.length };
+}
+function overlap(a, b) { let k = 0; for (const x of a.ids) if (b.ids.has(x)) k++; return k; }
+
+// DraftKings order QB RB RB WR WR WR TE FLEX DST; the FLEX is the latest-starting extra player, which keeps swaps open
+function slots(L) {
+  const of = k => L.filter(p => p.pos === k).sort((a, b) => b.sal - a.sal), r = of('RB'), w = of('WR'), t = of('TE');
+  const x = r.length > 2 ? r : w.length > 3 ? w : t;
+  const flex = x.slice().sort((a, b) => (b.start > a.start ? 1 : b.start < a.start ? -1 : a.sal - b.sal))[0];
+  x.splice(x.indexOf(flex), 1);
+  return [['QB', of('QB')[0]], ...r.map(p => ['RB', p]), ...w.map(p => ['WR', p]), ...t.map(p => ['TE', p]), ['FLEX', flex], ['DST', of('DST')[0]]];
+}
+root.SLATE = { defaults, optimize, conditionGame, pairGames, simScore, solve, valid, slots, CAP };
+})(typeof window !== 'undefined' ? window : globalThis);

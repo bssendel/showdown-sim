@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NFL DFS Modeling</title>
+<meta name="claude:search" content="NFL DFS projections and a DraftKings Classic lineup builder for two-game slates such as a Saturday doubleheader. Sort players by median, ceiling or value, answer ten quick questions (each game's total and spread, players you like, fades, quarterbacks, stacking, bring-back, which game to lean on, how many lineups) and watch the projections update before building 5 to 150 lineups. A clean white panel framed by neutral gray margins.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="sheet">
+<header class="band"><div class="wrap">
+<h1>NFL DFS Modeling</h1>
+<p class="sub" id="stamp">Two-game DraftKings Classic slates.</p>
+<nav id="slates" aria-label="Slates"></nav>
+<div class="match2" id="match"></div>
+<div class="salbar" id="salbar" hidden><div class="sbt"><b id="sb-t"></b><span class="sub" id="sb-s"></span></div></div>
+<div class="views" role="tablist" aria-label="Mode"><button role="tab" data-v="proj" aria-selected="true">Projections</button><button role="tab" data-v="quick" aria-selected="false">Quick build</button><button role="tab" data-v="adv" aria-selected="false">Optimizer</button></div>
+</div></header>
+<main class="band" style="padding-top:0"><div class="wrap">
+<section id="v-quick" hidden><p class="sub none" hidden></p><div id="q-body"></div></section>
+<section id="v-adv" hidden><p class="sub none" hidden></p>
+<div id="a-body"><div class="set" id="a-set"></div>
+<div class="ctl"><button class="go" id="a-go" type="button">Build lineups</button><button class="plain" id="a-reset" type="button">Reset settings</button></div>
+<div class="scroll"><table id="a-pool" class="pool"></table></div></div></section>
+<section id="results" aria-live="polite" hidden></section>
+<section id="v-proj">
+<div class="ctl">
+<select id="f-game" aria-label="Game"></select>
+<select id="f-pos" aria-label="Position"><option value="">All positions</option><option>QB</option><option>RB</option><option>WR</option><option>TE</option><option>DST</option></select>
+<input type="search" id="f-q" placeholder="Search player or team" aria-label="Search">
+<button class="plain" id="copy" type="button">Copy CSV</button>
+</div>
+<div class="scroll"><table id="tbl"><thead><tr id="hd"></tr></thead><tbody id="bd"></tbody></table></div>
+<p class="hint">Click a column to sort.</p>
+<div class="notes">
+<div><h2>How it is built</h2><p>Both games are simulated thousands of times with an in-house proprietary blend of team, player and market inputs. Players in the same game rise and fall together, and the lineup builder uses those same simulations.</p></div>
+<div><h2>Reading the numbers</h2><p>Median is the 50th percentile outcome. Ceiling is the 90th percentile: 1 simulated game in 10 beats it. Hit 20+ is the share of simulations with 20 or more points.</p></div>
+<div><h2>What it does not know</h2><p>Breaking injury news, weather and late role changes after the last update. Check injury news before lock.</p></div>
+</div></section>
+</div></main>
+<footer class="disclaimer">NFL DFS Modeling projections are an in-house proprietary blend. For entertainment and informational purposes only.</footer>
+</div>
+<script>window.DATA_ROOT = '../';</script>
+<script src="../opt.js"></script>
+<script src="engine.js"></script>
+<script src="ui.js"></script>
+</body>
+</html>
