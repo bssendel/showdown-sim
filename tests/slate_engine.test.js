@@ -24,10 +24,10 @@ const run = async (label, over, check) => {
   assert.equal(L.length, S.n, r.msg);
   const keys = L.map(l => l.slots.map(s => s[1].pid));
   L.forEach((l, i) => { assert(SLATE.valid(l.slots.map(s => s[1]), S)); assert.equal(l.slots.map(s => s[0]).join(), 'QB,RB,RB,WR,WR,WR,TE,FLEX,DST'); assert(/RB|WR|TE/.test(l.slots[7][1].pos));
-    for (let j = 0; j < i; j++) assert(keys[i].filter(x => keys[j].includes(x)).length <= 9 - S.minUnique); });
+    for (let j = 0; j < i; j++) assert(keys[i].filter(x => keys[j].includes(x)).length <= (S.fillAll ? 8 : 9 - S.minUnique)); });
   for (const p of P) if (p.pos !== 'QB') assert(c(p.pid) <= (S.maxExp[p.pid] ?? S.maxExpAll) + 1e-9, 'max ' + p.name);
   for (const pid in S.minExp) assert(c(pid) >= S.minExp[pid] - 1e-9, `min ${nm(pid)} ${c(pid)}`);
-  for (const pid in S.qbMin) assert(c(pid) >= S.qbMin[pid] - 1e-9); for (const pid in S.qbMax) assert(c(pid) <= S.qbMax[pid] + 1e-9);
+  for (const pid in S.qbMin) assert(r.count[pid] >= Math.floor(S.qbMin[pid] * S.n + 1e-9)); for (const pid in S.qbMax) assert((r.count[pid] || 0) <= Math.ceil(S.qbMax[pid] * S.n - 1e-9));
   if (check) check(r, L);
 };
 (async () => {
@@ -42,6 +42,13 @@ const run = async (label, over, check) => {
     qbMin: Object.fromEntries(three.map(q => [q.pid, 0.25])), qbMax: Object.fromEntries(three.map(q => [q.pid, 0.4])),
     minExp: Object.fromEntries(like.map(p => [p.pid, 0.5])), maxExp: { ...Object.fromEntries(like.map(p => [p.pid, 0.9])), ...Object.fromEntries(fade.map(p => [p.pid, 0.15])) },
     script: { games: { [A.game_id]: { total: 'over', side: A.away }, [B.game_id]: { total: 'under', side: B.home } }, hit: like.map(p => p.pid), fades: fade.map(p => p.pid) } });
+  // conflicting picks still give the full count: no bring-back, but the user likes a player on the quarterback's opponent
+  const opp = sk.find(p => p.team === qb[0].opp);
+  for (const n of [5, 7, 50]) await run(`no bring-back but likes ${opp.name}, ${n}`, { n, fillAll: true, qbOnly: [qb[0].pid], back: 'no', backOk: [opp.pid], minExp: { [opp.pid]: 0.6 }, maxExp: { [opp.pid]: 0.9 } },
+    (r, L) => L.forEach(l => assert(l.slots.every(([, p]) => p.team !== l.q.opp || p.pos === 'DST' || p.pid === opp.pid))));
+  // quarterback shares have to round to small lineup counts
+  for (const n of [5, 7, 20]) await run(`three quarterbacks lead a wider pool, ${n}`, { n, fillAll: true, qbCount: 4,
+    qbMin: Object.fromEntries(three.map(q => [q.pid, 0.7 / 3])), qbMax: Object.fromEntries(three.map(q => [q.pid, 0.4])) });
   // conditioning one game leaves the other untouched, and pairing keeps each player's distribution
   const sc = { games: { [A.game_id]: { total: 'over' } } }, ca = SLATE.conditionGame(games[0].sims, sc, A), cb = SLATE.conditionGame(games[1].sims, sc, B);
   assert(ca.changed && !cb.changed && cb.share === 1);

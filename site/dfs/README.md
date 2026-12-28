@@ -1,4 +1,4 @@
-# Two-game Classic slates (draft, not live)
+# Two-game Classic slates
 
 A DraftKings Classic page for two-game slates, built from the Showdown Sim idea. Nothing in Showdown Sim changed.
 
@@ -34,9 +34,11 @@ QB, 2 RB, 3 WR, TE, FLEX (RB/WR/TE), DST. $50,000 cap, players from at least two
 Picks in one game filter only that game's sims; the two games are then paired. A quarterback from one game still
 works with a lean to the other: his stack plus 5 or more from the lean game.
 
-## Not done
-- `.github/workflows/build.yml` does not run `fetch_dk_slates.py`. Merging as is would deploy the page without
-  `slates.json`, and it would only show a load error.
-- The page ran in a browser without script errors, but its layout has not been reviewed by eye.
-- WAS @ JAX had no line in the nflverse schedule on Dec 28, so that game stays unprojected until one appears.
+When picks conflict, the more specific one wins: a player you like can face your quarterback even with no
+bring-back. Quick build never pairs a quarterback with the opposing defense. If the count still can't be reached, lineups may differ by one player instead of two.
+
+## Notes
+- The build runs `fetch_dk_slates.py` after the salary step, so `slates.json` is generated, not committed.
+- A slate appears once at least one game has a line; the builder opens when both do and salaries are posted.
+- Salary fallback: a DraftKings Classic CSV in `salaries/` that lists exactly the slate's four teams.
 - No if/then stacking rules beyond questions 7 and 8. The showdown rules are about captains.

@@ -107,7 +107,7 @@ function renderQuick() {
    <li><h3>Which game do you want most of your players from?</h3><div class="picks three">${G.map(g => btn('lean', g.game_id, tag(g), `5 or more of 9, total ${f1(g.total)}`)).join('')}${btn('lean', 'any', 'Indifferent', 'Players from either game')}</div></li>
    <li><h3>How many lineups do you want?</h3><div class="nrow">${[5, 20, 50, 100, 150].map(k => `<button type="button" class="pick nb" data-k="n" data-v="${k}" aria-pressed="${n === k}">${k}</button>`).join('')}<label class="nin">Or any number, 5 to 150<input id="q-n" type="number" min="5" max="150" inputmode="numeric" value="${esc(Q.n)}"></label></div></li>
   </ol><div class="ctl"><button class="go" id="q-go" type="button"${!miss.length && ready2() && !(L1 && L1.thin) ? '' : ' disabled'}>${n ? `Build my ${n} lineups` : 'Build my lineups'}</button>
-  <span class="sub">${miss.length ? `Answer all ten to build (${esc(miss.join(', '))} left).` : 'Built only from simulated games where your picks hit. Each player you like is in at least half the lineups, each fade in at most 15%, and your quarterbacks lead the pool.' + leanNote()}</span></div>
+  <span class="sub">${miss.length ? `Answer all ten to build (${esc(miss.join(', '))} left).` : 'Built only from simulated games where your picks hit. Each player you like is in at least half the lineups, each fade in at most 15%, and your quarterbacks lead the pool.' + leanNote() + backNote()}</span></div>
   </div><aside class="live">${panel(L1)}</aside></div><div id="q-said"></div>`;
 }
 // the user's quarterback can be in one game and most of the roster in the other; say how that blend is built
@@ -115,6 +115,11 @@ function leanNote() {
   const g = G.find(x => x.game_id === Q.lean); if (!g) return '';
   const away = P.filter(p => Q.qbs.includes(p.pid) && p.gid !== g.game_id).map(p => p.name);
   return ` Every lineup has 5 or more players from ${esc(tag(g))}${away.length ? `, so ${esc(away.join(' and '))} builds pair a stack from the other game with 5 from this one` : ''}.`;
+}
+// a liked player on the quarterback's opponent beats a general "no bring-back"
+function backNote() {
+  const ps = Q.back !== 'no' ? [] : P.filter(p => Q.likes.includes(p.pid) && (Q.pool === 'mix' || P.some(q => Q.qbs.includes(q.pid) && q.opp === p.team))).map(p => esc(p.name));
+  return ps.length ? ` You like ${ps.join(' and ')}, so ${ps.length > 1 ? 'those picks' : 'that pick'} can still appear against an opposing quarterback; nobody else will.` : '';
 }
 const KEY = `<details class="key"><summary>Key: how to read these numbers</summary><dl>
   <div><dt><b>22.9</b></dt><dd><b>Median.</b> The middle outcome: half the simulated games score above it, half below.</dd></div>
@@ -135,7 +140,7 @@ function panel(L) {
 }
 function quickSettings() {
   const k = Q.qbs.length, mix = Q.pool === 'mix', any = v => v === 'any' ? '' : v;
-  const s = Object.assign(SLATE.defaults(), { n: +Q.n, randomness: 10, stack: +any(Q.stack) || 0, back: any(Q.back), lean: any(Q.lean), script: script(true) });
+  const s = Object.assign(SLATE.defaults(), { n: +Q.n, randomness: 10, noOppDst: true, fillAll: true, backOk: Q.likes.slice(), stack: +any(Q.stack) || 0, back: any(Q.back), lean: any(Q.lean), script: script(true) });
   s.script = JSON.parse(JSON.stringify(s.script));
   if (!mix) s.qbOnly = Q.qbs.slice(); else s.qbCount = Math.min(4, k + 1);
   for (const pid of Q.qbs) { s.qbMin[pid] = mix ? 0.7 / k : k === 1 ? 1 : 0.8 / k; s.qbMax[pid] = mix ? [0.8, 0.5, 0.4][k - 1] : [1, 0.6, 0.4][k - 1]; }

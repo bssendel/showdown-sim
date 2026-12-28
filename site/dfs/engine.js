@@ -8,8 +8,8 @@
 const CAP = 50000, DRAWS = 12000, CATCH = { WR: 1, TE: 1, RB: 1 };
 
 function defaults() {
-  return { n: 20, objective: 'sim', randomness: 0, minUnique: 2, maxExpAll: 0.75, minSal: 0, maxSal: CAP,
-    stack: 0, back: '', lean: '', leanMin: 5, noOppDst: false,
+  return { n: 20, objective: 'sim', randomness: 0, minUnique: 2, fillAll: false, maxExpAll: 0.75, minSal: 0, maxSal: CAP,
+    stack: 0, back: '', backOk: [], lean: '', leanMin: 5, noOppDst: false,
     locks: {}, excl: {}, minExp: {}, maxExp: {}, proj: {}, qbMax: {}, qbMin: {}, qbOnly: [], qbCount: 0,
     script: { games: {}, hit: [], fades: [] } };
 }
@@ -41,7 +41,8 @@ function pairGames(list, seed) {
 const partners = (L, q) => L.filter(p => p !== q && p.team === q.team && CATCH[p.pos]);
 function stackOk(L, q, S) {
   if (S.stack) { const m = partners(L, q); if (m.length < S.stack || !m.some(p => p.pos !== 'RB')) return false; }
-  if (S.back) { const b = L.filter(p => p.team === q.opp && CATCH[p.pos]).length; if (S.back === 'yes' ? !b : b) return false; }
+  // a player the user asked for by name (S.backOk) may face the quarterback even with no bring-back
+  if (S.back) { const b = L.filter(p => p.team === q.opp && CATCH[p.pos] && !(S.back === 'no' && S.backOk.includes(p.pid))).length; if (S.back === 'yes' ? !b : b) return false; }
   return !(S.noOppDst && L.some(p => p.pos === 'DST' && p.team === q.opp));
 }
 function valid(L, S) {
@@ -58,7 +59,7 @@ function sets(arr, k, force, q, S) {
   const must = arr.filter(p => force.has(p.pid)), rest = arr.filter(p => !force.has(p.pid)), out = [];
   if (must.length > k) return out;
   // each set also carries its counts from the lean game, the quarterback's team and his opponent, for quick rule checks
-  const mk = ps => { let w = 0, s = 0, v = 0, g = 0, m = 0, b = 0; for (const p of ps) { w += p.w; s += p.sal; v += p.v; if (p.gid === S.lean) g++; if (CATCH[p.pos]) { if (p.team === q.team) m++; else if (p.team === q.opp) b++; } } out.push({ ps, w, s, v, g, m, b }); };
+  const mk = ps => { let w = 0, s = 0, v = 0, g = 0, m = 0, b = 0; for (const p of ps) { w += p.w; s += p.sal; v += p.v; if (p.gid === S.lean) g++; if (CATCH[p.pos]) { if (p.team === q.team) m++; else if (p.team === q.opp && !(S.back === 'no' && S.backOk.includes(p.pid))) b++; } } out.push({ ps, w, s, v, g, m, b }); };
   const cur = must.slice();
   (function rec(i) { if (cur.length === k) return mk(cur.slice()); for (let j = i; j <= rest.length - (k - cur.length); j++) { cur.push(rest[j]); rec(j + 1); cur.pop(); } })(0);
   return out.sort((a, b) => b.w - a.w);
@@ -145,8 +146,9 @@ async function optimize(P, S, games, seed, tick) {
   let qbs = P.filter(p => p.pos === 'QB' && (!S.qbOnly.length || S.qbOnly.includes(p.pid)));
   if (lockQ.length) qbs = lockQ.length === 1 ? lockQ : [];
   if (!qbs.length) return { lineups: [], msg: 'No quarterback fits these rules. Check the quarterback locks and exclusions.' };
-  const capOf = pid => { const p = id.get(pid), m = S.maxExp[pid] != null ? S.maxExp[pid] : S.locks[pid] ? 1 : p.pos === 'QB' ? (S.qbMax[pid] != null ? S.qbMax[pid] : qbs.length === 1 ? 1 : S.maxExpAll) : S.maxExpAll; return Math.max(0, Math.floor(m * N + 1e-9)); };
-  const needOf = pid => Math.min(capOf(pid), Math.ceil(Math.max(S.minExp[pid] || 0, S.qbMin[pid] || 0) * N - 1e-9));
+  const capOf = pid => { const p = id.get(pid), m = S.maxExp[pid] != null ? S.maxExp[pid] : S.locks[pid] ? 1 : p.pos === 'QB' ? (S.qbMax[pid] != null ? S.qbMax[pid] : qbs.length === 1 ? 1 : S.maxExpAll) : S.maxExpAll; return Math.max(0, qbCap(pid) ? Math.ceil(m * N - 1e-9) : Math.floor(m * N + 1e-9)); };
+  const qbCap = pid => S.maxExp[pid] == null && S.qbMax[pid] != null && !S.locks[pid];
+  const needOf = pid => Math.min(capOf(pid), Math.max(Math.ceil((S.minExp[pid] || 0) * N - 1e-9), Math.floor((S.qbMin[pid] || 0) * N + 1e-9)));
   const wants = P.filter(p => p.pos !== 'QB' && S.minExp[p.pid] > 0), few = P.filter(p => S.maxExp[p.pid] != null && S.maxExp[p.pid] < 0.3);
 
   const cands = [], seen = new Set();
@@ -176,40 +178,46 @@ async function optimize(P, S, games, seed, tick) {
 
   const out = [], cnt = {}, used = new Set(), qset = new Set();
   const noiseSd = S.randomness / 100;
-  let refills = 0;
+  let refills = 0, uniq = S.minUnique;
   while (out.length < N) {
     const left = N - out.length;
     const owe = Object.fromEntries(P.map(p => [p.pid, needOf(p.pid) - (cnt[p.pid] || 0)]).filter(x => x[1] > 0));
-    const must = Object.keys(owe).filter(pid => id.get(pid).pos !== 'QB' && owe[pid] >= left);
-    // quarterbacks owed lineups: once they fill every remaining spot, only they qualify
-    const owedQ = Object.keys(owe).filter(pid => id.get(pid).pos === 'QB'), qTight = owedQ.reduce((a, pid) => a + owe[pid], 0) >= left;
-    const fresh = Math.min(S.qbCount || 0, qbs.length, N) - qset.size;
+    // quotas start to bind a little before the last possible lineup, so they do not all collide at the end
+    const must = Object.keys(owe).filter(pid => id.get(pid).pos !== 'QB' && owe[pid] >= 0.88 * left);
+    // quarterbacks owed lineups, and new ones still wanted: once they fill the remaining spots, only they qualify
+    const owedQ = Object.keys(owe).filter(pid => id.get(pid).pos === 'QB'), fresh = Math.min(S.qbCount || 0, qbs.length, N) - qset.size;
+    const extra = Math.max(0, fresh - owedQ.filter(pid => !qset.has(pid)).length), qTight = owedQ.reduce((a, pid) => a + owe[pid], 0) + extra >= 0.88 * left;
+    const qOk = pid => !qTight || owedQ.includes(pid) || (extra > 0 && !qset.has(pid));
     const noise = {}; if (noiseSd) for (const p of P) noise[p.pid] = gauss(rng) * noiseSd * p.med;
     let best = null, bs = -Infinity;
     for (const c of cands) {
       if (c.dead) continue;
       let sc = c.base; if (noiseSd) for (const pid of c.ids) sc += noise[pid];
       if (sc <= bs) continue;
-      if (qTight && !owedQ.includes(c.q.pid)) continue;
-      if (fresh >= left && qset.has(c.q.pid)) continue;
+      if (!qOk(c.q.pid)) continue;
       if (must.some(pid => !c.ids.has(pid))) continue;
       let ok = true; for (const pid of c.ids) if ((cnt[pid] || 0) + 1 > capOf(pid)) { ok = false; break; }
       if (ok) { best = c; bs = sc; }
     }
     if (!best) {
-      // ran out of room: search again without the players at their limit and with the ones still owed
-      if (refills++ >= 12) break;
+      // ran out of room: search again without the players at their limit and with the ones still owed. Leaving out a
+      // growing random share of everyone else is what turns up lineups that differ enough from those already picked.
+      if (refills++ >= 30) {
+        // Quick build promises a lineup count: as a last step let two lineups differ by a single player
+        if (S.fillAll && uniq > 1) { uniq = 1; refills = 15; for (const c of cands) c.dead = out.includes(c) || out.some(o => overlap(o, c) > 8); continue; }
+        break;
+      }
       const full = new Set(P.filter(p => (cnt[p.pid] || 0) + 1 > capOf(p.pid)).map(p => p.pid)), force = new Set([...locked, ...must]);
-      const qs = qbs.filter(q => !full.has(q.pid) && (!qTight || owedQ.includes(q.pid)));
+      const qs = qbs.filter(q => !full.has(q.pid) && qOk(q.pid));
       if (!qs.length || [...force].some(pid => full.has(pid))) break;
-      for (let i = 0; i < 24; i++) search(qs[i % qs.length], force, full, i % 2 ? 0.25 : 0.1);
-      for (const c of cands) if (!c.dead && out.some(o => overlap(o, c) > 9 - S.minUnique)) c.dead = true;
+      for (let i = 0; i < 24; i++) search(qs[i % qs.length], force, full, 0.1 + 0.02 * refills * (i % 3) / 2);
+      for (const c of cands) if (!c.dead && out.some(o => overlap(o, c) > 9 - uniq)) c.dead = true;
       if (tick) await tick(1);
       continue;
     }
     best.dead = true; out.push(best); qset.add(best.q.pid);
     for (const pid of best.ids) cnt[pid] = (cnt[pid] || 0) + 1;
-    for (const c of cands) if (!c.dead && overlap(best, c) > 9 - S.minUnique) c.dead = true;
+    for (const c of cands) if (!c.dead && overlap(best, c) > 9 - uniq) c.dead = true;
   }
   const lineups = out.map(c => ({ slots: slots(c.L), q: c.q, sal: c.sal, sim: c.r, med: c.L.reduce((a, p) => a + p.med, 0), ceil: c.L.reduce((a, p) => a + p.ceil, 0),
     stack: partners(c.L, c.q).length, back: c.L.filter(p => p.team === c.q.opp && CATCH[p.pos]).length, split: games.map(g => c.L.filter(p => p.gid === g.game.game_id).length) }));
