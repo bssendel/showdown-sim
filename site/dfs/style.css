@@ -180,8 +180,10 @@ footer.disclaimer{max-width:1100px;margin:0 auto;padding:8px 20px 28px;text-alig
 .score.head{margin:12px 0 4px;display:flex;justify-content:space-between;font-size:13px;color:var(--mute);font-weight:600}
 .pool td:nth-child(2),.pool th:nth-child(2){text-align:left}
 .go .pg{font-variant-numeric:tabular-nums}
-/* stack types above the lineups are filter buttons */
+/* the black stack labels are filter buttons, above the lineups and on each one */
+button.bs{font-family:inherit;border:1px solid var(--ink);cursor:pointer}
+button.bs:hover{opacity:.85}
 .styles:has(button){margin:12px 0}
-.styles button.bs{font-family:inherit;min-height:40px;padding:4px 14px;border:1px solid var(--line);border-radius:var(--r);background:var(--bg);color:var(--ink);cursor:pointer}
-.styles button.bs:hover{border-color:var(--mute)}
-.styles button.bs[aria-pressed=true]{background:var(--sel);border-color:var(--sel);color:var(--seltx)}
+.styles button.bs{min-height:40px;padding:4px 14px;border-radius:var(--r)}
+.styles.on button.bs[aria-pressed=false]{background:var(--bg);color:var(--ink);border-color:var(--line)}
+.lcard button.bs{min-height:32px}
