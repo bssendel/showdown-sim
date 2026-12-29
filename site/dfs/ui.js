@@ -177,19 +177,38 @@ async function run(settings, btn) {
   $('results').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth', block: 'start' });
 }
 const style = L => `QB+${L.stack}${L.back ? `, ${L.back} back` : ''}`;
+// pick = stack types the user clicked; none means the whole pool. Lineups keep their numbers when filtered.
 function results(r) {
-  const N = r.lineups.length, who = Object.fromEntries(P.map(p => [p.pid, p])), tally = f => Object.entries(r.lineups.reduce((m, L) => { const t = f(L); m[t] = (m[t] || 0) + 1; return m; }, {})).sort((a, b) => b[1] - a[1]);
+  const N = r.lineups.length, who = Object.fromEntries(P.map(p => [p.pid, p])), pick = new Set();
+  const stacks = Object.entries(r.lineups.reduce((m, L) => { const t = style(L); m[t] = (m[t] || 0) + 1; return m; }, {})).sort((a, b) => b[1] - a[1]);
+  const shown = () => r.lineups.map((L, i) => [L, i + 1]).filter(([L]) => !pick.size || pick.has(style(L)));
   const li = ([slot, p]) => `<li class="${slot === 'QB' ? 'cp' : ''}"><span class="slot">${slot}</span><span class="who"><b>${esc(p.name)}</b><small>${esc(p.team)} vs ${esc(p.opp)}${slot === 'FLEX' ? ' · ' + esc(p.pos) : ''}${p.status ? ` <span class="st">${esc(p.status)}</span>` : ''}</small></span><span class="pts">${f1(p.med)}</span><span class="sal">${money(p.sal)}</span></li>`;
+  const card = ([L, no]) => `<article class="lcard"><header><b>Lineup ${no} <span class="bs" title="Quarterback plus his own RB, WR and TE; back is how many come from his opponent">${esc(L.q.team)} ${style(L)}</span></b><span>${money(L.sal)}<small> of $50,000</small></span></header>
+   <ol>${L.slots.map(li).join('')}</ol><footer><div><small>Median</small><b>${f1(L.sim.med)}</b></div><div><small>Ceiling</small><b class="hot">${f1(L.sim.p90)}</b></div><div><small>${G.map(g => esc(g.home)).join(' / ')} game</small><b>${L.split.join('-')}</b></div></footer></article>`;
   $('results').innerHTML = `<h2>Lineups</h2><p class="sub">${esc(r.msg)}</p>` + (N ? `
+  <div class="styles" role="group" aria-label="Show only these stacks"><small>Show stacks</small><button type="button" class="bs" data-s="">All<small> ×${N}</small></button>${stacks.map(([t, c]) => `<button type="button" class="bs" data-s="${esc(t)}">${t}<small> ×${c}</small></button>`).join('')}</div>
+  <p class="sub" id="r-n" role="status"></p>
   <div class="ctl"><button class="plain" id="r-dk" type="button">Copy DK upload CSV</button><button class="plain" id="r-txt" type="button">Copy as text</button></div>
-  <div class="styles"><small>Stacks</small>${tally(style).map(([t, c]) => `<span class="bs">${t}<small> ×${c}</small></span>`).join('')}</div>
-  <div class="lgrid">${r.lineups.map((L, i) => `<article class="lcard"><header><b>Lineup ${i + 1} <span class="bs" title="Quarterback plus his own RB, WR and TE; back is how many come from his opponent">${esc(L.q.team)} ${style(L)}</span></b><span>${money(L.sal)}<small> of $50,000</small></span></header>
-   <ol>${L.slots.map(li).join('')}</ol><footer><div><small>Median</small><b>${f1(L.sim.med)}</b></div><div><small>Ceiling</small><b class="hot">${f1(L.sim.p90)}</b></div><div><small>${G.map(g => esc(g.home)).join(' / ')} game</small><b>${L.split.join('-')}</b></div></footer></article>`).join('')}</div>
-  <h2>Exposure</h2><div class="expo">${Object.entries(r.count).sort((a, b) => b[1] - a[1]).map(([pid, c]) => `<div class="er"><span>${esc(who[pid].name)} <span class="sub">${esc(who[pid].team)} ${esc(who[pid].pos)}</span></span><span class="eb"><i style="width:${c / N * 100}%"></i></span><span>${Math.round(c / N * 100)}%</span></div>`).join('')}</div>
+  <div class="lgrid" id="r-cards"></div>
+  <h2>Exposure</h2><div class="expo" id="r-expo"></div>
   <p class="sub" style="margin-top:8px">Lineup median and ceiling are the 50th and 90th percentile totals for the nine players together across the simulated slates, so they reward lineups that win together.</p>` : '');
   if (!N) return;
-  $('r-dk').onclick = () => copy($('r-dk'), csv([['QB', 'RB', 'RB', 'WR', 'WR', 'WR', 'TE', 'FLEX', 'DST'], ...r.lineups.map(L => L.slots.map(([s, p]) => (s === 'FLEX' ? p.flexId : p.id) || p.name))]));
-  $('r-txt').onclick = () => copy($('r-txt'), r.lineups.map((L, i) => `${i + 1}. ${L.slots.map(([s, p]) => `${s} ${p.name}`).join(' | ')} | ${money(L.sal)} | med ${f1(L.sim.med)}`).join('\n'));
+  const draw = () => {
+    const V = shown(), n = V.length, cnt = {};
+    for (const [L] of V) for (const [, p] of L.slots) cnt[p.pid] = (cnt[p.pid] || 0) + 1;
+    for (const b of $('results').querySelectorAll('.styles button')) b.setAttribute('aria-pressed', b.dataset.s ? pick.has(b.dataset.s) : !pick.size);
+    $('r-n').textContent = pick.size ? `Showing ${n} of ${N} lineups. Exposure and the copy buttons use only these ${n}.` : 'Click one or more stack types to show only those lineups.';
+    $('r-cards').innerHTML = V.map(card).join('');
+    $('r-expo').innerHTML = Object.entries(cnt).sort((a, b) => b[1] - a[1]).map(([pid, c]) => `<div class="er"><span>${esc(who[pid].name)} <span class="sub">${esc(who[pid].team)} ${esc(who[pid].pos)}</span></span><span class="eb"><i style="width:${c / n * 100}%"></i></span><span>${Math.round(c / n * 100)}%</span></div>`).join('');
+  };
+  $('results').querySelector('.styles').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return; const t = b.dataset.s;
+    if (!t) pick.clear(); else if (!pick.delete(t)) pick.add(t);
+    draw();
+  };
+  draw();
+  $('r-dk').onclick = () => copy($('r-dk'), csv([['QB', 'RB', 'RB', 'WR', 'WR', 'WR', 'TE', 'FLEX', 'DST'], ...shown().map(([L]) => L.slots.map(([s, p]) => (s === 'FLEX' ? p.flexId : p.id) || p.name))]));
+  $('r-txt').onclick = () => copy($('r-txt'), shown().map(([L, no]) => `${no}. ${L.slots.map(([s, p]) => `${s} ${p.name}`).join(' | ')} | ${money(L.sal)} | med ${f1(L.sim.med)}`).join('\n'));
   for (const tr of document.querySelectorAll('#a-pool tr[data-pid]')) tr.querySelector('.ex').textContent = r.count[tr.dataset.pid] ? Math.round(r.count[tr.dataset.pid] / N * 100) + '%' : '';
 }
 
