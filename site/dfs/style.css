@@ -187,3 +187,18 @@ button.bs:hover{opacity:.85}
 .styles button.bs{min-height:40px;padding:4px 14px;border-radius:var(--r)}
 .styles.on button.bs[aria-pressed=false]{background:var(--bg);color:var(--ink);border-color:var(--line)}
 .lcard button.bs{min-height:32px}
+/* team rules and the user's own stacks */
+.rules{background:var(--bg);border:1px solid var(--rule);border-radius:var(--r);padding:14px 16px}
+.set .rules{border:0;padding:4px 0}
+.rules h4{margin:0 0 2px;font-size:15px}.rules .trows+h4{margin-top:20px;padding-top:16px;border-top:1px solid var(--rule)}
+.trows{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 20px;margin-top:10px}
+@media(max-width:600px){.trows{grid-template-columns:minmax(0,1fr)}}
+.trow{display:grid;grid-template-columns:44px minmax(0,1fr) 76px;gap:8px;align-items:center;font-size:15px}
+.rules select,.rules input{font-size:16px;min-height:42px;padding:0 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font-family:inherit}
+.stk{background:var(--soft);border-radius:var(--r);padding:12px 14px;margin-top:10px}.stkh{display:flex;gap:10px;align-items:baseline}.stkh .lnk{margin-left:auto}
+.lnk{font:inherit;font-size:14px;border:0;background:none;color:var(--mute);text-decoration:underline;cursor:pointer;min-height:32px;padding:0 4px}
+.stk .row{align-items:center;margin-top:6px}.stk .addp{max-width:190px}.stk .chip small{color:var(--mute);font-size:12px}
+.set .stkn,.stkn{display:flex;flex-direction:row;align-items:center;gap:10px;margin-top:10px;font-size:14px;font-weight:400;color:var(--mute)}.rules .stkn input{width:84px;font-weight:600}
+.rules button.plain{margin-top:10px}.rules .stk~p.sub{margin-top:8px}.warn{color:var(--dn);font-weight:600;font-size:14px}.rules .warn{margin-top:10px}
+.lcard header b .setl{margin-left:4px;font-size:12px}
+.stkh b{white-space:nowrap}
