@@ -49,6 +49,22 @@ const run = async (label, over, check) => {
   // quarterback shares have to round to small lineup counts
   for (const n of [5, 7, 20]) await run(`three quarterbacks lead a wider pool, ${n}`, { n, fillAll: true, qbCount: 4,
     qbMin: Object.fromEntries(three.map(q => [q.pid, 0.7 / 3])), qbMax: Object.fromEntries(three.map(q => [q.pid, 0.4])) });
+  // players per team: exactly, at least, at most; 0 drops a team
+  const on = (l, t) => l.slots.filter(([, p]) => p.team === t).length, [q0] = qb, T = q0.team, O = q0.opp, X = sk.find(p => p.gid !== q0.gid).team;
+  for (const [teams, label] of [[{ [T]: { op: 'exact', n: 4 } }, 'exactly 4'], [{ [T]: { op: 'min', n: 5 }, [O]: { op: 'max', n: 1 } }, 'at least 5, at most 1'], [{ [T]: { op: 'exact', n: 3 }, [O]: { op: 'exact', n: 2 }, [X]: { op: 'exact', n: 2 } }, '3-2-2-2'], [{ [X]: { op: 'exact', n: 0 } }, 'none']])
+    for (const n of [20, 150]) await run(`team rule ${label}, ${n}`, { n, fillAll: true, teams }, (r, L) => L.forEach(l => { for (const t in teams) { const k = on(l, t), { op, n: m } = teams[t]; assert(op === 'exact' ? k === m : op === 'min' ? k >= m : k <= m, `${t} ${k}`); } }));
+  // the user's own stacks: every lineup in a set holds all of its pieces, sets add up, no lineup repeats
+  const mates = sk.filter(p => p.team === T).slice(0, 2), back = sk.find(p => p.team === O), other = qb.find(p => p.gid !== q0.gid), om = sk.find(p => p.team === other.team);
+  const stacks = [{ ids: [q0, ...mates, back].map(p => p.pid), n: 12 }, { ids: [other, om].map(p => p.pid), n: '' }];
+  const inSet = (r, L) => { for (const l of L) if (l.set) for (const pid of stacks[l.set - 1].ids) assert(l.slots.some(([, p]) => p.pid === pid)); };
+  const S2 = Object.assign(SLATE.defaults(), { n: 30, randomness: 10, fillAll: true, stacks, back: 'no', excl: { [back.pid]: true }, maxExp: { [back.pid]: 0.1 }, qbOnly: [other.pid] }), r2 = await SLATE.optimize(P, S2, games, seed);
+  assert.equal(r2.lineups.length, 30, r2.msg); assert.equal(r2.lineups.filter(l => l.set === 1).length, 12); inSet(r2, r2.lineups);
+  assert.equal(new Set(r2.lineups.map(l => l.slots.map(x => x[1].pid).sort().join())).size, 30); console.log(r2.msg);
+  const r3 = await SLATE.optimize(P, { ...S2, n: 40, stacks: [{ ids: stacks[0].ids, n: 10 }] }, games, seed); assert.equal(r3.lineups.filter(l => !l.set).length, 30, r3.msg);
+  assert.deepEqual(SLATE.shares([{ n: '' }, { n: 10 }, { n: '' }], 25), [8, 10, 7, 0]);
+  // rules that cannot work together say so instead of building
+  for (const o of [{ teams: { [T]: { op: 'min', n: 6 }, [X]: { op: 'min', n: 5 } } }, { teams: { [T]: { op: 'max', n: 3 } }, stacks: [stacks[0], { ids: [...stacks[0].ids.slice(0, 3), sk.filter(p => p.team === T)[2].pid], n: '' }] }, { stacks: [{ ids: [q0.pid], n: '' }] }, { n: 5, stacks: [{ ids: stacks[0].ids, n: 9 }] }]) {
+    const b = SLATE.check(P, Object.assign(SLATE.defaults(), o)); assert(b, JSON.stringify(o)); console.log('refused:', b); }
   // conditioning one game leaves the other untouched, and pairing keeps each player's distribution
   const sc = { games: { [A.game_id]: { total: 'over' } } }, ca = SLATE.conditionGame(games[0].sims, sc, A), cb = SLATE.conditionGame(games[1].sims, sc, B);
   assert(ca.changed && !cb.changed && cb.share === 1);

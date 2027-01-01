@@ -69,6 +69,36 @@ async function copy(btn, txt) {
 }
 const csv = a => a.map(r => r.map(v => { v = String(v ?? ''); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(',')).join('\n');
 
+// ---------------------------------------------------------------- team rules + the user's own stacks (one set per slate, shown in both builders)
+let R = { teams: {}, stacks: [] };
+const byId = pid => P.find(p => p.pid === pid), short = p => p.pos === 'DST' ? p.team + ' DST' : p.name;
+const withRules = s => ({ ...s, teams: R.teams, stacks: R.stacks.filter(k => k.ids.length) });
+const rulesError = s => SLATE.check(P.filter(playable), withRules(s));
+function rulesBox(n, err) {
+  const teams = G.flatMap(g => [g.away, g.home]), ns = SLATE.shares(R.stacks.filter(k => k.ids.length), n || 0); let j = 0;
+  const count = R.stacks.map(k => k.ids.length ? ns[j++] : 0), rest = ns[ns.length - 1];
+  const row = t => { const c = R.teams[t] || { op: '', n: 3 }; return `<div class="trow"><b>${esc(t)}</b><select data-r="op" data-t="${esc(t)}" aria-label="${esc(t)} rule">${[['', 'Any'], ['exact', 'Exactly'], ['min', 'At least'], ['max', 'At most']].map(([v, l]) => `<option value="${v}"${v === c.op ? ' selected' : ''}>${l}</option>`).join('')}</select><select data-r="num" data-t="${esc(t)}" aria-label="${esc(t)} players"${c.op ? '' : ' hidden'}>${[0, 1, 2, 3, 4, 5, 6, 7, 8].map(v => `<option${v === c.n ? ' selected' : ''}>${v}</option>`).join('')}</select></div>`; };
+  const add = (k, i) => `<select class="addp" data-r="add" data-i="${i}" aria-label="Add a player to stack ${i + 1}"><option value="">+ Add a player</option>${teams.map(t => `<optgroup label="${esc(t)}">${P.filter(p => p.team === t && playable(p) && !k.ids.includes(p.pid)).sort((a, b) => b.sal - a.sal).map(p => `<option value="${esc(p.pid)}">${esc(short(p))} · ${esc(p.pos)} · ${money(p.sal)}</option>`).join('')}</optgroup>`).join('')}</select>`;
+  const stack = (k, i) => { const ps = k.ids.map(byId).filter(Boolean); return `<div class="stk"><div class="stkh"><b>Stack ${i + 1}</b><span class="sub">${ps.length ? money(ps.reduce((a, p) => a + p.sal, 0)) + ' locked' : 'Pick 2 to 7 players'}</span><button type="button" class="lnk" data-r="drop" data-i="${i}">Remove</button></div>
+   <div class="row">${ps.map(p => `<span class="chip">${esc(short(p))} <small>${esc(p.pos)} ${esc(p.team)}</small><button type="button" data-r="cut" data-i="${i}" data-p="${esc(p.pid)}" aria-label="Remove ${esc(short(p))} from stack ${i + 1}">×</button></span>`).join('')}${k.ids.length < 7 ? add(k, i) : ''}</div>
+   <label class="stkn">Lineups <input type="number" min="1" max="150" inputmode="numeric" data-r="n" data-i="${i}" value="${esc(k.n)}" placeholder="${count[i] || ''}"></label></div>`; };
+  return `<div class="rules"><h4>Players per team</h4><p class="sub">Counts all 9 spots, including QB and defense.</p><div class="trows">${teams.map(row).join('')}</div>
+   <h4>Build around your own stacks</h4><p class="sub">Every player in a stack is locked into its set of lineups. Leave the number blank to split the lineups evenly.</p>${R.stacks.map(stack).join('')}
+   <button type="button" class="plain" data-r="new">+ Add a stack</button>${R.stacks.some(k => k.ids.length) && n && rest && !err ? `<p class="sub">${rest} more lineup${rest > 1 ? 's' : ''} will be built without a stack.</p>` : ''}${err ? `<p class="warn" role="alert">${esc(err)}</p>` : ''}</div>`;
+}
+function rulesEvent(e) {
+  const t = e.target.closest('[data-r]'); if (!t) return; const d = t.dataset, k = R.stacks[+d.i], click = ['new', 'drop', 'cut'].includes(d.r);
+  if (click !== (e.type === 'click')) return;
+  if (d.r === 'op') { if (t.value) R.teams[d.t] = { op: t.value, n: (R.teams[d.t] || { n: 3 }).n }; else delete R.teams[d.t]; }
+  else if (d.r === 'num') R.teams[d.t].n = +t.value;
+  else if (d.r === 'new') { if (R.stacks.length < 10) R.stacks.push({ ids: [], n: '' }); }
+  else if (d.r === 'drop') R.stacks.splice(+d.i, 1);
+  else if (d.r === 'cut') k.ids = k.ids.filter(x => x !== d.p);
+  else if (d.r === 'add') { if (t.value) k.ids.push(t.value); }
+  else if (d.r === 'n') k.n = +t.value > 0 ? Math.min(150, Math.round(+t.value)) : '';
+  store.set('dfs-rules-' + sl.id, R); renderQuick(); renderAdv();
+}
+
 // ---------------------------------------------------------------- quick build
 const blankQ = () => ({ total: {}, side: {}, likes: [], fades: [], fadeDone: false, qbs: [], pool: '', stack: '', back: '', lean: '', n: '' });
 const script = hit => ({ games: Object.fromEntries(G.map(g => [g.game_id, { total: pickOf('total', g), side: pickOf('side', g) }])), hit: hit ? Q.likes : [], fades: Q.fades });
@@ -94,7 +124,7 @@ function renderQuick() {
   const sp = v => v > 0 ? '+' + v : v < 0 ? '−' + -v : 'PK';
   const ok = P.filter(playable), skill = ok.filter(p => SKILL.test(p.pos) && p.med >= 3).sort((a, b) => you(L0, b).med - you(L0, a).med);
   const top = ok.filter(p => p.pos !== 'DST').sort((a, b) => b.sal - a.sal), high = top.filter(p => p.sal >= 6500), tier = (high.length >= 4 ? high.slice(0, 10) : top.slice(0, 6)).filter(p => !Q.likes.includes(p.pid) && !Q.qbs.includes(p.pid));
-  const qbs = ok.filter(p => p.pos === 'QB' && !Q.fades.includes(p.pid)).sort((a, b) => you(L1, b).med - you(L1, a).med), miss = missing(), n = +Q.n;
+  const qbs = ok.filter(p => p.pos === 'QB' && !Q.fades.includes(p.pid)).sort((a, b) => you(L1, b).med - you(L1, a).med), miss = missing(), n = +Q.n, err = rulesError(quickSettings());
   $('q-body').innerHTML = `<div class="qwrap"><div><ol class="qs">
    <li><h3>Lean on each total</h3>${each(g => btn('total', 'over', 'Over ' + g.total, 'Points for both sides', g.game_id) + btn('total', 'under', 'Under ' + g.total, 'Defenses, the run game', g.game_id) + btn('total', 'any', 'No lean', 'Play it as projected', g.game_id))}</li>
    <li><h3>Which side of each spread do you like?</h3>${each(g => btn('side', g.away, g.away + ' ' + sp(g.spread_home), f1(g.implied_away) + ' implied', g.game_id) + btn('side', g.home, g.home + ' ' + sp(-g.spread_home), f1(g.implied_home) + ' implied', g.game_id) + btn('side', 'any', 'No lean', 'Play it as projected', g.game_id))}</li>
@@ -105,9 +135,10 @@ function renderQuick() {
    <li><h3>How do you want to stack your quarterback?</h3><div class="picks three">${btn('stack', '1', 'QB + 1 or more', 'At least one of his WRs or TEs')}${btn('stack', '2', 'QB + 2 or more', 'Two of his WR, TE or RB, one a WR or TE')}${btn('stack', 'any', 'Indifferent', 'Best builds for your picks')}</div></li>
    <li><h3>Bring it back with a player from the other side of his game?</h3><div class="picks three">${btn('back', 'yes', 'Yes', "An opposing RB, WR or TE every time")}${btn('back', 'no', 'No', 'No opposing RB, WR or TE')}${btn('back', 'any', 'Indifferent', 'Best builds for your picks')}</div></li>
    <li><h3>Which game do you want most of your players from?</h3><div class="picks three">${G.map(g => btn('lean', g.game_id, tag(g), `5 or more of 9, total ${f1(g.total)}`)).join('')}${btn('lean', 'any', 'Indifferent', 'Players from either game')}</div></li>
+   <li><h3>Any team rules or stacks to lock in? <span class="sub">(optional)</span></h3>${rulesBox(n, err)}</li>
    <li><h3>How many lineups do you want?</h3><div class="nrow">${[5, 20, 50, 100, 150].map(k => `<button type="button" class="pick nb" data-k="n" data-v="${k}" aria-pressed="${n === k}">${k}</button>`).join('')}<label class="nin">Or any number, 5 to 150<input id="q-n" type="number" min="5" max="150" inputmode="numeric" value="${esc(Q.n)}"></label></div></li>
-  </ol><div class="ctl"><button class="go" id="q-go" type="button"${!miss.length && ready2() && !(L1 && L1.thin) ? '' : ' disabled'}>${n ? `Build my ${n} lineups` : 'Build my lineups'}</button>
-  <span class="sub">${miss.length ? `Answer all ten to build (${esc(miss.join(', '))} left).` : 'Built only from simulated games where your picks hit. Each player you like is in at least half the lineups, each fade in at most 15%, and your quarterbacks lead the pool.' + leanNote() + backNote()}</span></div>
+  </ol><div class="ctl"><button class="go" id="q-go" type="button"${!miss.length && ready2() && !(L1 && L1.thin) && !err ? '' : ' disabled'}>${n ? `Build my ${n} lineups` : 'Build my lineups'}</button>
+  <span class="sub">${!miss.length && err ? `<span class="warn">${esc(err)}</span>` : miss.length ? `Still to answer: ${esc(miss.join(', '))}.` : 'Built only from simulated games where your picks hit. Each player you like is in at least half the lineups, each fade in at most 15%, and your quarterbacks lead the pool.' + leanNote() + backNote() + (R.stacks.some(k => k.ids.length) ? ' A stack you locked comes first when it conflicts with another answer, so a player you like can land under half.' : '')}</span></div>
   </div><aside class="live">${panel(L1)}</aside></div><div id="q-said"></div>`;
 }
 // the user's quarterback can be in one game and most of the roster in the other; say how that blend is built
@@ -143,12 +174,13 @@ function quickSettings() {
   const s = Object.assign(SLATE.defaults(), { n: +Q.n, randomness: 10, noOppDst: true, fillAll: true, backOk: Q.likes.slice(), stack: +any(Q.stack) || 0, back: any(Q.back), lean: any(Q.lean), script: script(true) });
   s.script = JSON.parse(JSON.stringify(s.script));
   if (!mix) s.qbOnly = Q.qbs.slice(); else s.qbCount = Math.min(4, k + 1);
-  for (const pid of Q.qbs) { s.qbMin[pid] = mix ? 0.7 / k : k === 1 ? 1 : 0.8 / k; s.qbMax[pid] = mix ? [0.8, 0.5, 0.4][k - 1] : [1, 0.6, 0.4][k - 1]; }
+  if (k) for (const pid of Q.qbs) { s.qbMin[pid] = mix ? 0.7 / k : k === 1 ? 1 : 0.8 / k; s.qbMax[pid] = mix ? [0.8, 0.5, 0.4][k - 1] : [1, 0.6, 0.4][k - 1]; }
   for (const pid of Q.likes) { s.minExp[pid] = Q.likes.length === 1 ? 0.6 : 0.5; s.maxExp[pid] = 0.9; }
   for (const pid of Q.fades) s.maxExp[pid] = 0.15;
   return s;
 }
 function quickClick(e) {
+  if (e.target.closest('.rules')) return;
   if (e.target.closest('#q-go')) return quick();
   if (e.target.closest('#q-tweak')) { S = quickSettings(); saveS(); renderAdv(); return view('adv'); }
   const b = e.target.closest('.pick,.cap'); if (!b) return;
@@ -169,7 +201,7 @@ async function run(settings, btn) {
   if (busy) return; busy = true; btn.disabled = true; const t = btn.textContent, at = sl; btn.textContent = 'Building…';
   try {
     const sims = await Promise.all(G.map(g => loadSims(g.game_id)));
-    const r = await SLATE.optimize(P.filter(playable), settings, G.map((game, i) => ({ game, sims: sims[i] })), Date.now() % 100000,
+    const r = await SLATE.optimize(P.filter(playable), withRules(settings), G.map((game, i) => ({ game, sims: sims[i] })), Date.now() % 100000,
       f => { btn.textContent = `Building… ${Math.round(f * 100)}%`; return new Promise(x => setTimeout(x, 0)); });
     if (at === sl) results(r);
   } catch (e) { $('results').innerHTML = `<p class="sub">Something went wrong: ${esc(e.message)}</p>`; }
@@ -179,14 +211,17 @@ async function run(settings, btn) {
 const style = L => `QB+${L.stack}${L.back ? `, ${L.back} back` : ''}`;
 // pick = stack types the user clicked; none means the whole pool. Lineups keep their numbers when filtered.
 function results(r) {
-  const N = r.lineups.length, who = Object.fromEntries(P.map(p => [p.pid, p])), pick = new Set();
+  const N = r.lineups.length, who = Object.fromEntries(P.map(p => [p.pid, p])), pick = new Set(), sets = new Set();
+  const own = [...new Set(r.lineups.map(L => L.set || 0))].filter(k => k || r.lineups.some(L => L.set)), setName = k => k ? `Stack ${k}` : 'No stack', setWho = k => k ? named[k - 1].map(byId).filter(Boolean).map(p => p.pos === 'DST' ? short(p) : p.name.split(' ').slice(1).join(' ')).join(' + ') : '';
+  const named = R.stacks.filter(k => k.ids.length).map(k => k.ids.slice());
   const stacks = Object.entries(r.lineups.reduce((m, L) => { const t = style(L); m[t] = (m[t] || 0) + 1; return m; }, {})).sort((a, b) => b[1] - a[1]);
-  const shown = () => r.lineups.map((L, i) => [L, i + 1]).filter(([L]) => !pick.size || pick.has(style(L)));
+  const shown = () => r.lineups.map((L, i) => [L, i + 1]).filter(([L]) => (!pick.size || pick.has(style(L))) && (!sets.size || sets.has(L.set || 0)));
   const li = ([slot, p]) => `<li class="${slot === 'QB' ? 'cp' : ''}"><span class="slot">${slot}</span><span class="who"><b>${esc(p.name)}</b><small>${esc(p.team)} vs ${esc(p.opp)}${slot === 'FLEX' ? ' · ' + esc(p.pos) : ''}${p.status ? ` <span class="st">${esc(p.status)}</span>` : ''}</small></span><span class="pts">${f1(p.med)}</span><span class="sal">${money(p.sal)}</span></li>`;
-  const card = ([L, no]) => `<article class="lcard"><header><b>Lineup ${no} <button type="button" class="bs" data-s="${esc(style(L))}" title="Show only ${esc(style(L))} lineups. The number is the quarterback's own RB, WR and TE; back is how many come from the opponent">${esc(L.q.team)} ${style(L)}</button></b><span>${money(L.sal)}<small> of $50,000</small></span></header>
+  const card = ([L, no]) => `<article class="lcard"><header><b>Lineup ${no} <button type="button" class="bs" data-s="${esc(style(L))}" title="Show only ${esc(style(L))} lineups. The number is the quarterback's own RB, WR and TE; back is how many come from the opponent">${esc(L.q.team)} ${style(L)}</button>${own.length ? ` <small class="setl">${setName(L.set)}</small>` : ''}</b><span>${money(L.sal)}<small> of $50,000</small></span></header>
    <ol>${L.slots.map(li).join('')}</ol><footer><div><small>Median</small><b>${f1(L.sim.med)}</b></div><div><small>Ceiling</small><b class="hot">${f1(L.sim.p90)}</b></div><div><small>${G.map(g => esc(g.home)).join(' / ')} game</small><b>${L.split.join('-')}</b></div></footer></article>`;
   $('results').innerHTML = `<h2>Lineups</h2><p class="sub">${esc(r.msg)}</p>` + (N ? `
-  <div class="styles" role="group" aria-label="Show only these stacks"><small>Show stacks</small><button type="button" class="bs" data-s="">All<small> ×${N}</small></button>${stacks.map(([t, c]) => `<button type="button" class="bs" data-s="${esc(t)}">${t}<small> ×${c}</small></button>`).join('')}</div>
+  ${own.length ? `<div class="styles" id="r-sets" role="group" aria-label="Show only lineups built around these stacks"><small>Your stacks</small><button type="button" class="bs" data-k="">All<small> ×${N}</small></button>${own.map(k => `<button type="button" class="bs" data-k="${k}">${setName(k)}<small> ${k ? esc(setWho(k)) + ' ' : ''}×${r.lineups.filter(L => (L.set || 0) === k).length}</small></button>`).join('')}</div>` : ''}
+  <div class="styles" id="r-types" role="group" aria-label="Show only these stacks"><small>Stack types</small><button type="button" class="bs" data-s="">All<small> ×${N}</small></button>${stacks.map(([t, c]) => `<button type="button" class="bs" data-s="${esc(t)}">${t}<small> ×${c}</small></button>`).join('')}</div>
   <p class="sub" id="r-n" role="status"></p>
   <div class="ctl"><button class="plain" id="r-dk" type="button">Copy DK upload CSV</button><button class="plain" id="r-txt" type="button">Copy as text</button></div>
   <div class="lgrid" id="r-cards"></div>
@@ -196,13 +231,15 @@ function results(r) {
   const draw = () => {
     const V = shown(), n = V.length, cnt = {};
     for (const [L] of V) for (const [, p] of L.slots) cnt[p.pid] = (cnt[p.pid] || 0) + 1;
-    for (const b of $('results').querySelectorAll('.styles button')) b.setAttribute('aria-pressed', b.dataset.s ? pick.has(b.dataset.s) : !pick.size);
-    $('results').querySelector('.styles').classList.toggle('on', pick.size > 0);
-    $('r-n').textContent = pick.size ? `Showing ${n} of ${N} lineups. Exposure and the copy buttons use only these ${n}.` : 'Click a black stack label, here or on a lineup, to show only lineups with that stack.';
+    for (const b of $('r-types').querySelectorAll('button')) b.setAttribute('aria-pressed', b.dataset.s ? pick.has(b.dataset.s) : !pick.size);
+    $('r-types').classList.toggle('on', pick.size > 0);
+    if (own.length) { for (const b of $('r-sets').querySelectorAll('button')) b.setAttribute('aria-pressed', b.dataset.k ? sets.has(+b.dataset.k) : !sets.size); $('r-sets').classList.toggle('on', sets.size > 0); }
+    $('r-n').textContent = pick.size || sets.size ? `Showing ${n} of ${N} lineups. Exposure and the copy buttons use only these ${n}.` : 'Click a black stack label, here or on a lineup, to show only lineups with that stack.';
     $('r-cards').innerHTML = V.map(card).join('');
     $('r-expo').innerHTML = Object.entries(cnt).sort((a, b) => b[1] - a[1]).map(([pid, c]) => `<div class="er"><span>${esc(who[pid].name)} <span class="sub">${esc(who[pid].team)} ${esc(who[pid].pos)}</span></span><span class="eb"><i style="width:${c / n * 100}%"></i></span><span>${Math.round(c / n * 100)}%</span></div>`).join('');
   };
-  $('results').querySelector('.styles').onclick = e => {
+  if (own.length) $('r-sets').onclick = e => { const b = e.target.closest('button'); if (!b) return; const k = b.dataset.k; if (!k) sets.clear(); else if (!sets.delete(+k)) sets.add(+k); draw(); };
+  $('r-types').onclick = e => {
     const b = e.target.closest('button'); if (!b) return; const t = b.dataset.s;
     if (!t) pick.clear(); else if (!pick.delete(t)) pick.add(t);
     draw();
@@ -211,7 +248,7 @@ function results(r) {
   $('r-cards').onclick = e => {
     const b = e.target.closest('button.bs'); if (!b) return; const t = b.dataset.s, only = pick.size === 1 && pick.has(t);
     pick.clear(); if (!only) pick.add(t);
-    draw(); $('results').querySelector('.styles').scrollIntoView({ block: 'start' });
+    draw(); $('r-types').scrollIntoView({ block: 'start' });
   };
   draw();
   $('r-dk').onclick = () => copy($('r-dk'), csv([['QB', 'RB', 'RB', 'WR', 'WR', 'WR', 'TE', 'FLEX', 'DST'], ...shown().map(([L]) => L.slots.map(([s, p]) => (s === 'FLEX' ? p.flexId : p.id) || p.name))]));
@@ -233,6 +270,7 @@ function renderAdv() {
    <label>Most players from<select id="o-lean">${opts(S.lean, [['', 'Either game'], ...G.map(g => [g.game_id, tag(g)])])}</select></label>${num('o-lmin', 'At least this many', S.leanMin, 1, 8)}
    <fieldset><legend>Rules</legend><label class="ck"><input type="checkbox" id="o-dst"${S.noOppDst ? ' checked' : ''}>No defense against your quarterback</label></fieldset>
    <fieldset class="wide"><legend>Game script</legend><div class="row">${G.map(g => { const c = S.script.games[g.game_id] || {}; return `<label>${esc(tag(g))} total<select data-gs="total" data-g="${esc(g.game_id)}">${opts(c.total || '', [['', 'Any'], ['over', 'Over ' + g.total], ['under', 'Under ' + g.total]])}</select></label><label>${esc(tag(g))} spread<select data-gs="side" data-g="${esc(g.game_id)}">${opts(c.side || '', [['', 'Any'], [g.away, g.away + ' covers'], [g.home, g.home + ' covers']])}</select></label>`; }).join('')}</div></fieldset>
+   <fieldset class="wide"><legend>Team rules and stacks</legend>${rulesBox(S.n, rulesError(S))}</fieldset>
    ${S.qbOnly.length || hits ? `<fieldset class="wide"><legend>From Quick build</legend><p class="sub">${S.qbOnly.length ? 'Quarterbacks: ' + S.qbOnly.map(name).join(', ') + '. ' : ''}${S.script.hit.length ? 'Good games from ' + S.script.hit.map(name).join(', ') + '. ' : ''}${S.script.fades.length ? 'Fading ' + S.script.fades.map(name).join(', ') + '.' : ''}</p><div class="row"><button type="button" class="plain" id="o-clr">Clear these picks</button></div></fieldset>` : ''}`;
   $('a-pool').innerHTML = `<thead><tr>${['Player', 'Pos', 'Team', 'Salary', 'Median', 'Ceiling', 'My proj', 'Lock', 'Out', 'Min %', 'Max %', 'Exp'].map(t => `<th>${t}</th>`).join('')}</tr></thead><tbody>` + P.filter(playable).sort((a, b) => b.sal - a.sal).map(p => {
     const inp = (f, v, l) => `<td><input class="sm" data-f="${f}" type="number" min="0"${f === 'proj' ? ' step="0.1"' : ' max="100"'} value="${v}" aria-label="${l} ${esc(p.name)}"></td>`, ck = (f, o) => `<td><input type="checkbox" data-f="${f}"${S[f][p.pid] ? ' checked' : ''} aria-label="${o} ${esc(p.name)}"></td>`;
@@ -240,6 +278,7 @@ function renderAdv() {
 }
 const name = pid => esc((P.find(p => p.pid === pid) || {}).name || pid);
 function readAdv(e) {
+  if (e.target.closest('.rules')) return;
   const t = e.target, v = t.value, n = (d, lo, hi) => v === '' || isNaN(+v) ? d : Math.max(lo, Math.min(hi, +v));
   const m = { 'o-n': () => S.n = Math.round(n(20, 1, 150)), 'o-obj': () => S.objective = v, 'o-rnd': () => S.randomness = n(0, 0, 50), 'o-uni': () => S.minUnique = Math.round(n(2, 1, 6)), 'o-exp': () => S.maxExpAll = n(75, 1, 100) / 100,
     'o-mins': () => S.minSal = n(0, 0, 50000), 'o-maxs': () => S.maxSal = n(50000, 0, 50000), 'o-stk': () => S.stack = +v, 'o-back': () => S.back = v, 'o-lean': () => S.lean = v, 'o-lmin': () => S.leanMin = Math.round(n(5, 1, 8)), 'o-dst': () => S.noOppDst = t.checked };
@@ -267,6 +306,8 @@ function route() {
   const open = head(); table(); if (!open) return;
   Q = Object.assign(blankQ(), store.get('dfs-q-' + sl.id)); for (const k of ['likes', 'fades', 'qbs']) Q[k] = Q[k].filter(pid => P.some(p => p.pid === pid && playable(p)));
   S = Object.assign(SLATE.defaults(), store.get('dfs-opt-' + sl.id));
+  R = Object.assign({ teams: {}, stacks: [] }, store.get('dfs-rules-' + sl.id));
+  for (const k of R.stacks) k.ids = k.ids.filter(pid => P.some(p => p.pid === pid && playable(p)));
   renderQuick(); renderAdv(); const at = sl;
   Promise.all(G.map(g => loadSims(g.game_id))).then(() => at === sl && renderQuick(), e => { if (at === sl) document.querySelector('.live').innerHTML = `<p class="warn">${esc(e.message)}</p>`; });
 }
@@ -277,6 +318,7 @@ $('hd').onkeydown = e => { const t = e.target.closest('th'); if (t && (e.key ===
 $('copy').onclick = () => copy($('copy'), csv([['player', 'pos', 'team', 'opp', 'median', 'ceiling', 'mean', 'salary'], ...rows().map(r => [r.name, r.pos, r.team, r.opp, f1(r.med), f1(r.ceil), f1(r.mean), r.sal])]));
 document.querySelector('.views').onclick = e => { const b = e.target.closest('button'); if (b) view(b.dataset.v); };
 $('q-body').addEventListener('click', quickClick);
+for (const id of ['q-body', 'a-set']) for (const ev of ['click', 'change']) $(id).addEventListener(ev, rulesEvent);
 $('q-body').addEventListener('change', e => { if (e.target.id !== 'q-n') return; const v = Math.round(+e.target.value); Q.n = v >= 5 && v <= 150 ? String(v) : ''; store.set('dfs-q-' + sl.id, Q); renderQuick(); });
 $('a-set').addEventListener('change', readAdv); $('a-pool').addEventListener('change', readAdv);
 $('a-set').addEventListener('click', e => { if (e.target.id !== 'o-clr') return; S.qbOnly = []; S.qbMin = {}; S.qbMax = {}; S.qbCount = 0; S.script.hit = []; S.script.fades = []; saveS(); renderAdv(); });

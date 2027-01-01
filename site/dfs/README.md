@@ -29,7 +29,13 @@ QB, 2 RB, 3 WR, TE, FLEX (RB/WR/TE), DST. $50,000 cap, players from at least two
 7. Stack: QB + 1 or more, QB + 2 or more, or indifferent
 8. Bring-back from the opponent: yes, no or indifferent
 9. Which game most players come from (5+ of 9), or indifferent; replaces the flex-team question
-10. 5 to 150 lineups
+10. Optional: players per team (exactly, at least or at most) and your own locked stacks
+11. 5 to 150 lineups
+
+Question 10 is also in the Optimizer and shares one saved set of rules per slate. Each stack gets its own set of
+lineups with every piece locked; a stack beats other picks it conflicts with, but not a team rule. A stack
+with a quarterback replaces the general stacking answer. Rules that can't
+work together are refused with the reason (`SLATE.check`).
 
 Picks in one game filter only that game's sims; the two games are then paired. A quarterback from one game still
 works with a lean to the other: his stack plus 5 or more from the lean game.
