@@ -195,6 +195,17 @@ function optimize(P, S, sims, seed, game) {
     sims = cs; scriptNote = ` Built from the ${Math.round(cs.share * 100)}% of simulated games that match your picks; medians and ceilings shown are for those games.`;
   }
   let cands = scoreAll(enumerate(P, S), S, sims), total = cands.length, refills = 0;
+  const kd = P.filter(q => (q.pos === 'K' || q.pos === 'DST') && q.flex && !S.excl[q.pid] && !S.locks[q.pid]);
+  const kdEx = Object.fromEntries(kd.map(q => [q.pid, true]));
+  if (S.kdst === 'no') { const m0 = scoreAll(enumerate(P, { ...S, excl: { ...S.excl, ...kdEx } }), S, sims); cands = cands.concat(m0); total += m0.length; }
+  if (S.kdst === 'yes') {
+    // make sure lineups with one and with two kickers/defenses are in the pool
+    const sets = kd.map(q => [q]); for (let a = 0; a < kd.length; a++) for (let b = a + 1; b < kd.length; b++) sets.push([kd[a], kd[b]]);
+    for (const sd of sets) {
+      const locks = { ...S.locks }; for (const q of sd) locks[q.pid] = 'flex';
+      const m = scoreAll(enumerate(P, { ...S, locks }, 400), S, sims); cands = cands.concat(m); total += m.length;
+    }
+  }
   if (S.cptPool) {
     // a wider captain pool needs candidates for every possible captain, not just the top few
     const seen = new Set(cands.map(L => L.c.pid));
@@ -210,9 +221,20 @@ function optimize(P, S, sims, seed, game) {
         const pc = P.filter(q => q.team === c.team && /^(WR|TE|RB)$/.test(q.pos) && q.flex && !S.excl[q.pid] && !S.locks[q.pid]).sort((a, b) => b.med - a.med).slice(0, 4);
         for (let a = 0; a < pc.length; a++) for (let b = a + 1; b < pc.length; b++) seeds.push([pc[a], pc[b]]);
       }
+      // kickers and defenses wanted: seed this captain with each K/DST in the flex
+      if (S.kdst === 'yes') for (const q of kd) if (q.pid !== c.pid) seeds.push([q]);
+      if (S.kdst === 'yes' && qb && !S.locks[qb.pid]) for (const q of kd) if (q.pid !== c.pid) seeds.push([qb, q]);
+      if (S.kdst === 'yes' && S.cptFav && S.cptFav[c.pid] != null)  // the user's captains also get two-K/DST builds
+        for (let a = 0; a < kd.length; a++) for (let b = a + 1; b < kd.length; b++) if (kd[a].pid !== c.pid && kd[b].pid !== c.pid) seeds.push([kd[a], kd[b]]);
+      // mostly offensive players: this captain's best all-offense builds
+      if (S.kdst === 'no') {
+        let m0 = scoreAll(enumerate(P, { ...S, cptOnly: [c.pid], excl: { ...S.excl, ...kdEx } }, 300), S, sims);
+        if (qb && !S.locks[qb.pid]) m0 = m0.concat(scoreAll(enumerate(P, { ...S, cptOnly: [c.pid], excl: { ...S.excl, ...kdEx }, locks: { ...S.locks, [qb.pid]: 'flex' } }, 150), S, sims));
+        cands = cands.concat(m0); total += m0.length;
+      }
       for (const sd of seeds) {
         const locks = { ...S.locks }; for (const q of sd) locks[q.pid] = 'flex';
-        const m2 = scoreAll(enumerate(P, { ...S, cptOnly: [c.pid], locks }, 120), S, sims);
+        const m2 = scoreAll(enumerate(P, { ...S, cptOnly: [c.pid], locks }, S.cptFav && S.cptFav[c.pid] != null ? 400 : 120), S, sims);
         cands = cands.concat(m2); total += m2.length;
       }
     }
@@ -224,14 +246,18 @@ function optimize(P, S, sims, seed, game) {
     // rule 1; a QB captain against the user's flex team only has room for QB + 1 (2-4), so there it asks for 1
     [L => L.c.pos === 'QB', L => L.F.filter(p => p.team === L.c.team && /^(WR|TE|RB)$/.test(p.pos)).length >= (S.flexTeam && L.c.team !== S.flexTeam ? 1 : 2), 0.8],
     [L => /^(WR|TE)$/.test(L.c.pos), L => L.F.some(p => p.team === L.c.team && p.pos === 'QB'), 0.8],
-    [L => L.c.pos === 'RB' && L.F.filter(p => p.team === L.c.team).length === 4, L => L.F.some(p => p.team === L.c.team && p.pos === 'DST'), 0.5],
+    [L => S.kdst !== 'no' && L.c.pos === 'RB' && L.F.filter(p => p.team === L.c.team).length === 4, L => L.F.some(p => p.team === L.c.team && p.pos === 'DST'), 0.5],
     // 5-1 lineups (either team stacked): the lone "run back" is a QB in at most 20%, a WR/TE in more than 50%
     [L => !!runBack(L), L => runBack(L).pos !== 'QB', 0.8],
     [L => !!runBack(L), L => /^(WR|TE)$/.test(runBack(L).pos), 0.51],
   ];
+  // Quick build "kickers and defenses" answer: shares of all lineups (apply with or without stacking rules)
+  const nKD = L => [L.c, ...L.F].filter(p => p.pos === 'K' || p.pos === 'DST').length;
+  if (S.kdst === 'yes') RULES.push([() => true, L => nKD(L) >= 1, 0.75, 1], [() => true, L => nKD(L) >= 2, S.script && S.script.total === 'under' ? 0.35 : 0.25, 1]);
+  if (S.kdst === 'no') RULES.push([() => true, L => nKD(L) === 0, 0.8, 1]);
   const rt = RULES.map(() => ({ tot: 0, miss: 0 }));
   const cset = new Set();
-  const ruleOk = L => !S.stackRules || RULES.every(([is, sat, sh], k) => !is(L) || sat(L) || rt[k].miss + 1 <= (1 - sh) * (rt[k].tot + 1) + 1e-9);
+  const ruleOk = L => RULES.every(([is, sat, sh, always], k) => (!S.stackRules && !always) || !is(L) || sat(L) || rt[k].miss + 1 <= (1 - sh) * (rt[k].tot + 1) + 1e-9);
   const cpc = {}, capC = pid => S.cptMax && S.cptMax[pid] != null ? Math.ceil(S.cptMax[pid] * N - 1e-9) : Infinity;
   const cap = pid => Math.floor(((S.maxExp[pid] != null ? S.maxExp[pid] : S.maxExpAll)) * N + 1e-9);
   const ids = L => [L.c.pid, ...L.F.map(p => p.pid)];
@@ -266,12 +292,26 @@ function optimize(P, S, sims, seed, game) {
       for (const pid in cnt) if (cnt[pid] + 1 > cap(pid)) S2.excl[pid] = true;
       if (S.cptOnly && S.cptOnly.length) S2.cptOnly = S.cptOnly.filter(pid => (cpc[pid] || 0) + 1 <= capC(pid));
       if (S2.cptOnly && !S2.cptOnly.length && S.cptOnly.length) break;
-      const more = scoreAll(enumerate(P, S2), S, sims); total += more.length;
+      let more = scoreAll(enumerate(P, S2), S, sims);
+      // the user's captains still short of their share get their own fresh candidates (with their QB, when rule 2 wants it)
+      for (const pid of favLeft) {
+        if (S2.excl[pid]) continue;
+        const c = P.find(q => q.pid === pid), qb = S.stackRules && c && /^(WR|TE)$/.test(c.pos) && P.find(q => q.team === c.team && q.pos === 'QB' && q.flex && !S2.excl[q.pid]);
+        more = more.concat(scoreAll(enumerate(P, { ...S2, cptOnly: [pid] }, 300), S, sims));
+        if (S.kdst === 'no') more = more.concat(scoreAll(enumerate(P, { ...S2, cptOnly: [pid], excl: { ...S2.excl, ...kdEx } }, 300), S, sims));
+        if (S.kdst === 'yes') for (const q of kd) if (!S2.excl[q.pid] && q.pid !== pid) {
+          more = more.concat(scoreAll(enumerate(P, { ...S2, cptOnly: [pid], locks: { ...S.locks, [q.pid]: 'flex' } }, 120), S, sims));
+          if (qb && !S.locks[qb.pid]) more = more.concat(scoreAll(enumerate(P, { ...S2, cptOnly: [pid], locks: { ...S.locks, [q.pid]: 'flex', [qb.pid]: 'flex' } }, 120), S, sims));
+        }
+        if (S.kdst === 'no' && qb && !S.locks[qb.pid]) more = more.concat(scoreAll(enumerate(P, { ...S2, cptOnly: [pid], excl: { ...S2.excl, ...kdEx }, locks: { ...S.locks, [qb.pid]: 'flex' } }, 200), S, sims));
+        if (qb && !S.locks[qb.pid]) more = more.concat(scoreAll(enumerate(P, { ...S2, cptOnly: [pid], locks: { ...S.locks, [qb.pid]: 'flex' } }, 200), S, sims));
+      }
+      total += more.length;
       if (!more.length) break;
       cands = cands.concat(more); continue;
     }
     if (!best) break;
-    if (S.stackRules) RULES.forEach(([is, sat], k) => { if (is(best)) { rt[k].tot++; if (!sat(best)) rt[k].miss++; } });
+    RULES.forEach(([is, sat, , always], k) => { if ((S.stackRules || always) && is(best)) { rt[k].tot++; if (!sat(best)) rt[k].miss++; } });
     cset.add(best.c.pid);
     out.push(best); for (const pid of ids(best)) cnt[pid] = (cnt[pid] || 0) + 1; cpc[best.c.pid] = (cpc[best.c.pid] || 0) + 1;
   }

@@ -50,6 +50,9 @@ The engine enumerates every valid 1 CPT + 5 FLEX lineup with branch-and-bound, k
 them against 16,000 correlated game sims (optionally only the ones matching the game script) (`site/sims/*.json`, written by the build), then picks lineups
 greedily under exposure and uniqueness limits. Each lineup card is labelled with its build style: players from the captain's team (captain included) - players from the other team, e.g. 4-2; a summary of styles sits above the cards. "Copy DK upload CSV" gives DraftKings' bulk upload format.
 
+## Kickers and defenses (Quick build)
+"I would like to see kickers and defenses": at least 75% of lineups have 1+ K/DST and 25% have 2+ (35% when the user takes the under). "Stick to offensive players mostly": 20% or fewer have any K/DST, picked where the simulations favor them; this answer switches off stacking rule 3 (RB-captain 5-1s carrying their DST).
+
 ## Flex team (Quick build)
 "Which team do you want most of your flex players from?" With a team picked, every lineup has 3+ of its 5 flex from that team, and 4+ (a 2-4, or 1-5) when the captain is from the other team. With that pick, rule 1 asks a QB captain from the other team for 1 pass catcher instead of 2 (a 2-4 has room for one). Indifferent changes nothing.
 
